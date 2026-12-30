@@ -25,23 +25,20 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-DICT_SCHEMA = 2
+DICT_SCHEMA = 3
 
 # 姓在前、名在后的国家/地区（fmsave nation_id）：中国、日本、韩国
 CJK_NAME_NATIONS = {55, 61, 80}
 
-# 游戏语言库同名多译时，个别常见球星会被高频但非通行译法盖过；这里做少量人工校正。
-# 想补充自己的译名，可在 work/cn_overrides.json 写 {"英文词": "中文译名"}（优先于本表）。
+# 游戏语言库里的译名按游戏内口径选择；少数经对照游戏内显示确认的修正。
+# 想补充自己的译名，可在 work/cn_overrides.json 写 {"英文词或英文全名": "中文译名"}（优先于本表）。
 CN_OVERRIDES = {
-    "Saka": "萨卡",
-    "Erling": "埃尔林",
-    "Ødegaard": "厄德高",
-    "Garnacho": "加纳乔",
-    "Rogers": "罗杰斯",
-    "Paz": "帕斯",
-    "Vitinha": "维蒂尼亚",
-    "Jamal": "贾马尔",
-    "Dowman": "道曼",
+    "Hao": "郝",
+    "Gang": "刚",
+    "Quinn": "坎",
+    "Jorge": "若热",
+    "Dionísio": "迪奥尼索",
+    "Hayan": "哈燕",
 }
 
 _ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
@@ -223,23 +220,47 @@ def _parse_name_frame(d: bytes) -> list[tuple[str, list[str]]] | None:
 
 
 def _build_choice(recs: list[tuple[str, list[str]]]) -> tuple[dict[str, str], dict[str, str]]:
-    """同名多译时选出最可能的一个。
+    """把姓名表整理成两本词典，返回 (names, short)。
 
-    返回 (names, short)：
-      names  常规选择——出现次数为主，译名用字常见程度为辅；含空格的整名词条
-              （如 "Lamine Yamal"）优先保留带间隔号的完整译名。
-      short  每个词的“简短译法”（优先 2 字以内），用于东亚球员的名（建英、兴慜），
-              避免把日韩汉字名按音译成「塔克弗萨」这类长串。
+    FM 的姓名表里有两类记录：
+      * 单别名记录：一个单词 ↔ 一个译名（如 Haaland ↔ 哈兰德），同名多译时按出现
+        次数为主、译名用字常见程度为辅选一个；这就是球员名的“零件”翻译。
+      * 组合名记录（多别名）：aliases 通常是 [名, 姓(, 常用全名)] 或 [名, 姓]，中文
+        是该球员的完整译名（如 Nico / Paz ↔ 尼科·帕斯）。这类记录只登记整名键，
+        不能再把其中的单词拆出来污染单字词典——之前中文名与游戏不一致的主要根源。
+    另外保留 short（每个词的简短译法，优先 2 字以内），用于东亚球员的名（建英、兴慜）。
     """
-    counts: dict[str, Counter] = defaultdict(Counter)
+    single: dict[str, Counter] = defaultdict(Counter)
+    full_counts: dict[str, Counter] = defaultdict(Counter)
     for zh, aliases in recs:
         if not _CJK_RE.search(zh):
             continue
-        for a in aliases:
-            counts[a][zh] += 1
+        if len(aliases) == 1:
+            single[aliases[0]][zh] += 1
+            continue
+        keys: set[str] = set()
+        parts = [a.strip() for a in aliases if a and a.strip()]
+        if len(parts) == 2:
+            # [名, 姓]（如 Nico / Paz -> 尼科·帕斯）；若本身就是带空格的写法则直接作键
+            if " " in parts[0] and " " not in parts[1]:
+                keys.add(parts[0])
+            elif " " in parts[1] and " " not in parts[0]:
+                keys.add(parts[1])
+            elif " " not in parts[0] and " " not in parts[1]:
+                keys.add(f"{parts[0]} {parts[1]}")
+        elif len(parts) >= 3:
+            # [名, 姓, 常用名/全名]：只有最后一项才是该球员的显示名/全名（例如
+            # Lamine Yamal / Nasraoui / Lamine Yamal -> 拉明·亚马尔），前两项只是零件
+            if " " in parts[-1]:
+                keys.add(parts[-1])
+        if len(parts) == 2 and "·" not in zh:
+            # 两段式记录只有带间隔号才是可靠的全名译法（避免把只译了半截的记录当整名）
+            keys = set()
+        for k in keys:
+            full_counts[k][zh] += 1
 
     char_freq: Counter = Counter()
-    for cs in counts.values():
+    for cs in single.values():
         for zh, n in cs.items():
             for ch in zh:
                 char_freq[ch] += n
@@ -249,32 +270,37 @@ def _build_choice(recs: list[tuple[str, list[str]]]) -> tuple[dict[str, str], di
 
     chosen: dict[str, str] = {}
     short: dict[str, str] = {}
-    for alias, cs in counts.items():
+    for alias, cs in single.items():
         best = None
         best_score = -1e18
         for zh, cnt in cs.items():
             score = cnt + 0.55 * char_score(zh)
-            if " " in alias:
-                # 整名词条（如 Mohamed Salah）：优先带间隔号的完整译名
-                if "·" in zh or " " in zh:
-                    score += 2.0
-                if len(zh) > 10:
-                    score -= 2.0
-            else:
-                # 单字/单词词条：优先简洁译名，避免把全名当单词译
-                if "·" in zh or "-" in zh or " " in zh:
-                    score -= 3.0
-                if len(zh) > 6:
-                    score -= 2.0
+            if "·" in zh or "-" in zh or " " in zh:
+                score -= 3.0
+            if len(zh) > 6:
+                score -= 2.0
             if score > best_score:
                 best_score, best = score, zh
         if best:
             chosen[alias] = best
-        # 简短译法：只用纯汉字、无标点的候选，按字数少、次数多、用字常见排序
         pure = [(zh, cnt) for zh, cnt in cs.items() if _CJK_RE.search(zh) and not any(ch in zh for ch in "·- ")]
         if pure:
             pure.sort(key=lambda kv: (len(kv[0]), -kv[1], -char_score(kv[0])))
             short[alias] = pure[0][0]
+
+    # 组合名（整名）译名：同名多条时取出现次数最多者，长译名优先保留间隔号
+    for key, cs in full_counts.items():
+        best = None
+        best_score = -1e18
+        for zh, cnt in cs.items():
+            score = cnt + 0.55 * char_score(zh)
+            if "·" in zh:
+                score += 1.0
+            if score > best_score:
+                best_score, best = score, zh
+        if best:
+            chosen[key] = best
+
     chosen.update(CN_OVERRIDES)
     short.update({k: v for k, v in CN_OVERRIDES.items() if len(v) <= 3})
     return chosen, short
@@ -429,10 +455,18 @@ def _tokens(text: str) -> list[str]:
     return [t for t in re.split(r"\s+", (text or "").strip()) if t]
 
 
-def translate_text(text: str, names: dict[str, str], short: dict[str, str] | None = None) -> str:
+def translate_text(
+    text: str,
+    names: dict[str, str],
+    short: dict[str, str] | None = None,
+    *,
+    whole_guard: bool = False,
+) -> str:
     """按词翻译一段拉丁文字姓名；查不到的词保留原文。词与词之间用 · 连接。
 
     short 不为空时，单个词优先取其中的“简短译法”（用于东亚球员的名）。
+    whole_guard=True 时，若整串姓名命中的译名不含间隔号（多半只译了前半截），
+    不采用整名匹配，改为逐词翻译。
     """
     toks = _tokens(text)
     if not toks:
@@ -448,6 +482,8 @@ def translate_text(text: str, names: dict[str, str], short: dict[str, str] | Non
                 if span == 1 and short:
                     zh = short.get(phrase) or zh
                 if zh:
+                    if whole_guard and span == len(toks) and span > 1 and "·" not in zh:
+                        continue
                     out.append(zh)
                     i += span
                     matched = True
@@ -475,12 +511,14 @@ def chinese_name(
     first: str = "",
     last: str = "",
     nation_id: int = 0,
+    second_nations: tuple[int, ...] | list[int] = (),
     short: dict[str, str] | None = None,
 ) -> str:
     """返回球员的中文显示名；无法翻译或原名已是中文时返回空字符串。"""
     if not name or not names or _CJK_RE.search(name):
         return ""
-    if nation_id in CJK_NAME_NATIONS and first and last:
+    cjk_nation = nation_id in CJK_NAME_NATIONS or any(n in CJK_NAME_NATIONS for n in (second_nations or ()))
+    if cjk_nation and first and last:
         # 东亚姓名：姓在前、名在后，通常不加间隔号（孙兴慜、久保建英、张林桐）
         last_zh = translate_text(last, names)
         first_zh = translate_text(first, names, short)
@@ -490,8 +528,9 @@ def chinese_name(
                 return cn
     whole = names.get(name)
     if whole and _CJK_RE.search(whole):
-        return whole
-    cn = translate_text(name, names)
+        if not (" " in name and "·" not in whole):
+            return whole
+    cn = translate_text(name, names, whole_guard=True)
     if not cn or cn == name or not _CJK_RE.search(cn):
         return ""
     return cn

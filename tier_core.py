@@ -38,7 +38,20 @@ SNAPSHOT_DIR = APP_DIR / "snapshots"
 CACHE_FILE = WORK_DIR / "latest.json"
 CACHE_BACKUP = WORK_DIR / "latest.json.bak"
 
-DATA_SCHEMA = 4  # 2: 属性打分；3: 位置熟练度/合同/身价/赛季统计/最近一场；4: 中文名 cn
+DATA_SCHEMA = 5  # 2: 属性打分；3: 位置熟练度/合同/身价/赛季统计/最近一场；4: 中文名 cn；5: 梯队 sq
+
+# fmsave TeamType 枚举名 → 前端使用的梯队标识
+TEAM_KINDS = {
+    "FIRST_TEAM": "first",
+    "U21": "u21",
+    "U18": "u18",
+    "U23": "u23",
+    "U19": "u19",
+    "U20": "u20",
+    "RESERVES": "reserves",
+    "B_TEAM": "b",
+    "C_TEAM": "c",
+}
 
 # fmsave Player.positions 的字段顺序
 POSITION_KEYS = ("gk", "sw", "dl", "dc", "dr", "dm", "ml", "mc", "mr", "aml", "amc", "amr", "stc", "wbl", "wbr")
@@ -343,6 +356,18 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
                 fixtures = _safe_call(s.fixtures, [])
                 clubs = _safe_call(s.clubs, [])
 
+                # 本队梯队：team_id → 一线队 / U21 / U18 等（球员记录的 team_id 指向所属梯队）
+                team_kind: dict[int, str] = {}
+                for c in clubs:
+                    if _as_int(getattr(c, "uid", 0), 0) != managed_uid:
+                        continue
+                    for t in (getattr(c, "teams", None) or ()):
+                        tid = _as_int(getattr(t, "team_id", 0), 0)
+                        if not tid:
+                            continue
+                        tt = _enum_name(getattr(t, "team_type", None)) or ""
+                        team_kind[tid] = TEAM_KINDS.get(tt, "other" if tt else "")
+
         offsets = list(pr.record_offsets)
         rec_uids = list(pr.uids)
         n = len(players_tbl)
@@ -563,6 +588,7 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
                     first=getattr(p, "first_name", "") or "",
                     last=getattr(p, "last_name", "") or "",
                     nation_id=_as_int(getattr(p, "nation_id", 0), 0),
+                    second_nations=tuple(_as_int(x, 0) for x in (getattr(p, "second_nation_ids", ()) or ())),
                     short=cn_short_map,
                 )
                 if cn and cn != p.name:
@@ -596,6 +622,8 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
                 "ce": str(c_end) if c_end else None,
                 "st": squad_status,
                 "loan": on_loan,
+                # 所属梯队（仅本队球员有值）：first / u21 / u18 / other
+                "sq": team_kind.get(_as_int(getattr(p, "team_id", 0), 0), ""),
                 # 15 个位置熟练度，顺序同 POSITION_KEYS
                 "posq": posq,
             }

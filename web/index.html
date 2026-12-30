@@ -108,6 +108,20 @@ table.grid tbody tr.clickable:hover{background:#f4f8fd}
 th.sortable{cursor:pointer;user-select:none}
 th.sortable:hover{color:var(--ink)}
 th .arr{font-size:10px;margin-left:3px;opacity:.85}
+.sub-tabs{display:flex;gap:6px;margin-bottom:14px;background:#fff;border:1px solid var(--line);border-radius:11px;padding:4px;width:fit-content;box-shadow:var(--sh)}
+.sub-tab{border:none;background:transparent;color:var(--ink-2);font-size:13px;font-weight:600;padding:7px 16px;border-radius:8px;cursor:pointer;transition:background .14s,color .14s}
+.sub-tab:hover{background:#f2f5f3;color:var(--ink)}
+.sub-tab.on{background:var(--accent);color:#fff}
+.group-tabs{display:flex;align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.group-tab{border:1px solid var(--line);background:#fff;color:var(--ink-2);font-size:12.5px;font-weight:600;padding:6px 13px;border-radius:999px;cursor:pointer;transition:background .14s,border-color .14s,color .14s;display:inline-flex;align-items:center;gap:6px;box-shadow:var(--sh)}
+.group-tab b{font-weight:700;font-size:11.5px;color:var(--ink-3);background:#eef1f5;border-radius:999px;padding:1px 7px;font-variant-numeric:tabular-nums}
+.group-tab:hover{border-color:#cfd8d3;color:var(--ink)}
+.group-tab.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.group-tab.on b{background:rgba(255,255,255,.24);color:#fff}
+.group-tag{display:inline-block;font-size:10.5px;font-weight:650;padding:1px 6px;border-radius:5px;background:#eef1f5;color:#5b6b7f;margin-right:4px;vertical-align:1px}
+.group-tag.g-first{background:#e6f4ee;color:#1b7054}
+.group-tag.g-u21{background:#e8f0fb;color:#2b5d9e}
+.group-tag.g-u18{background:#f3ecfa;color:#6547b3}
 .p-cell{display:flex;align-items:center;gap:10px;min-width:160px}
 .avatar{width:30px;height:30px;border-radius:9px;background:#e9edf3;color:#56657b;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none;letter-spacing:.2px}
 .avatar.lg{width:46px;height:46px;border-radius:13px;font-size:15px;background:var(--tbg);color:var(--tc)}
@@ -430,16 +444,6 @@ details.mini[open] summary::before{transform:rotate(90deg)}
       <button class="nav-btn" data-page="all">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         全库球员</button>
-      <div class="nav-sec">专项</div>
-      <button class="nav-btn" data-page="xp">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
-        比赛经验</button>
-      <button class="nav-btn" data-page="value">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9v.01M18 15v.01"/></svg>
-        合同与身价</button>
-      <button class="nav-btn" data-page="pos">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 10h4M17 10h4M3 14h4M17 14h4"/><circle cx="12" cy="12" r="2"/></svg>
-        位置熟练度</button>
       <div class="nav-sec">工具</div>
       <button class="nav-btn" data-page="calc">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 7h8M8 12h2M12 12h2M16 12h.01M8 16h2M12 16h2M16 16h.01"/></svg>
@@ -470,9 +474,6 @@ details.mini[open] summary::before{transform:rotate(90deg)}
       <section id="page-overview" class="page"></section>
       <section id="page-squad" class="page hidden"></section>
       <section id="page-all" class="page hidden"></section>
-      <section id="page-xp" class="page hidden"></section>
-      <section id="page-value" class="page hidden"></section>
-      <section id="page-pos" class="page hidden"></section>
       <section id="page-calc" class="page hidden"></section>
       <section id="page-about" class="page hidden"></section>
     </div>
@@ -487,7 +488,7 @@ details.mini[open] summary::before{transform:rotate(90deg)}
     <div class="spinner"></div>
     <h3 id="loadTitle">正在读取存档</h3>
     <p id="loadStep">准备中…</p>
-    <p id="loadElapsed" style="font-variant-numeric:tabular-nums">首次读取约 30–60 秒，之后刷新更快</p>
+    <p id="loadElapsed" style="font-variant-numeric:tabular-nums">首次读取约 1–2 分钟（含中文姓名词典），之后刷新更快</p>
     <button class="btn" id="loadCancel" style="margin-top:14px;display:none">关闭</button>
   </div>
 </div>
@@ -602,13 +603,10 @@ const SQUAD_STATUS_CN = {
 /* ---------- 页面元数据 ---------- */
 const PAGES = {
   overview:{title:'球队总览', sub:'阵容健康度、档位、属性分、身价与优先关注提醒'},
-  squad:{title:'我的球队', sub:'全队明细：CA/PA、属性分、隐藏档位、身价与合同倒计时'},
+  squad:{title:'我的球队', sub:'一线队 / U21 / U18 分栏 · 球员明细、比赛经验与合同身价'},
   all:{title:'全库球员', sub:'全库搜索、多维筛选、排序与 CSV 导出'},
-  xp:{title:'比赛经验', sub:'FM24 比赛经验模型：出场分钟如何转化为成长点数（估算）'},
-  value:{title:'合同与身价', sub:'身价、周薪、合同倒计时与 FM27 身价规则标签'},
-  pos:{title:'位置熟练度', sub:'15 个位置评分矩阵与 FM27 错位成本阈值'},
   calc:{title:'档位概率试算', sub:'计分公式 → 1–20 行 → 五档概率'},
-  about:{title:'机制说明', sub:'档位、属性打分、比赛经验、身价与位置熟练度的口径和来源'},
+  about:{title:'机制说明', sub:'档位、属性打分、比赛经验、身价与中文名的口径和来源'},
 };
 
 /* ---------- 全局状态 ---------- */
@@ -618,7 +616,8 @@ const S = {
   all: {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, sort:'ca', dir:-1, page:1, pageSize:60, cache:null},
   xpSort: {key:'monthly', dir:-1},
   valSort: {key:'val', dir:-1},
-  posState: {pos:-1, min:15, sort:'best'},
+  squadTab: 'roster',
+  squadGroup: 'all',
   calcBuilt: false, allBuilt: false, xpBuilt: false,
 };
 
@@ -907,7 +906,7 @@ function startPolling(){
       const st = await fetch('/api/status').then(r => r.json());
       const el = ((Date.now() - t0) / 1000).toFixed(0);
       $('#loadStep').textContent = (st.progress || '正在解析存档…');
-      $('#loadElapsed').textContent = '已用 ' + el + ' 秒 · 首次读取约 30–60 秒，请稍候';
+      $('#loadElapsed').textContent = '已用 ' + el + ' 秒 · 首次读取约 1–2 分钟，请稍候';
     }catch(e){ /* ignore */ }
   };
   tick();
@@ -932,7 +931,8 @@ async function loadData(saveName, force){
     S.squadSort = {key:'ca', dir:-1};
     S.xpSort = {key:'monthly', dir:-1};
     S.valSort = {key:'val', dir:-1};
-    S.posState = {pos:-1, min:15, sort:'best'};
+    S.squadTab = 'roster';
+  S.squadGroup = 'all';
     S.all = {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, sort:'ca', dir:-1, page:1, pageSize:60, cache:null};
     S.allBuilt = false; S.calcBuilt = false;
     try{ localStorage.setItem('fm27tv.save', json.save); }catch(e){}
@@ -975,8 +975,16 @@ function switchPage(page){
 function afterRenderRoute(){
   const qs = new URLSearchParams(location.search);
   let page = qs.get('page') || qs.get('tab') || 'overview';
-  if(page === 'squad' || page === 'all' || page === 'calc' || page === 'about' || page === 'xp' || page === 'value' || page === 'pos' || page === 'overview') switchPage(page);
+  const stab = qs.get('stab');
+  if(stab === 'roster' || stab === 'xp' || stab === 'value') S.squadTab = stab;
+  const grp = qs.get('group');
+  if(grp) S.squadGroup = grp;
+  // 旧链接兼容：原“比赛经验 / 合同与身价”并入我的球队的子标签页，“位置熟练度”页已移除
+  if(page === 'xp' || page === 'value'){ S.squadTab = page; page = 'squad'; }
+  else if(page === 'pos'){ page = 'squad'; }
+  if(PAGES[page]) switchPage(page);
   else switchPage('overview');
+  if(S.page === 'squad') renderSquad();
   const m = location.hash.match(/p=(\d+)/);
   if(m) setTimeout(() => openDrawer(Number(m[1])), 60);
 }
@@ -1002,9 +1010,6 @@ function renderAllViews(){
   renderOverview();
   renderSquad();
   renderAllShell();
-  renderXp();
-  renderValue();
-  renderPos();
   renderCalc();
   renderAbout();
 }
@@ -1108,7 +1113,7 @@ function renderOverview(){
       '</div>'+
     '</div>'+
   '</div>'+
-  '<p class="hint">总计显示的是估算/存档原始值：身价为存档当前值，属性分按权重表，比赛经验见“比赛经验”页。点击球员行可查看详情。</p>';
+  '<p class="hint">总计显示的是估算/存档原始值：身价为存档当前值，属性分按权重表，比赛经验见“我的球队 → 比赛经验”子页。点击球员行可查看详情。</p>';
 
   $$('#page-overview [data-uid]').forEach(r => r.addEventListener('click', () => openDrawer(Number(r.dataset.uid))));
 }
@@ -1116,6 +1121,30 @@ function renderOverview(){
 /* =====================================================================
    页面 2：我的球队
    ===================================================================== */
+function switchSquadTab(tab){
+  if(tab !== 'roster' && tab !== 'xp' && tab !== 'value') tab = 'roster';
+  S.squadTab = tab;
+  $$('#squadTabs .sub-tab').forEach(b => b.classList.toggle('on', b.dataset.stab === tab));
+  const map = {roster:'#squadTab-roster', xp:'#squadTab-xp', value:'#squadTab-value'};
+  for(const k in map){
+    const el = $(map[k]);
+    if(el) el.classList.toggle('hidden', k !== tab);
+  }
+}
+const GROUP_LABELS = {first:'一线队', u21:'U21', u18:'U18', u23:'U23', u19:'U19', u20:'U20', reserves:'预备队', b:'B 队', c:'C 队', other:'其他'};
+function groupKey(p){ return p.sq || 'other'; }
+function groupLabel(p){ return GROUP_LABELS[groupKey(p)] || '其他'; }
+function groupTag(p){
+  if(!p.sq) return '';
+  return '<span class="group-tag g-'+esc(p.sq)+'">'+esc(groupLabel(p))+'</span>';
+}
+// 我的球队：按梯队（全部 / 一线队 / U21 / U18 …）过滤后的球员列表
+function squadPlayers(){
+  const sq = (S.data.players || []).filter(p => p.mine);
+  const g = S.squadGroup || 'all';
+  if(g === 'all') return sq;
+  return sq.filter(p => groupKey(p) === g);
+}
 function renderSquad(){
   const d = S.data;
   const sq = d.players.filter(p => p.mine);
@@ -1124,21 +1153,44 @@ function renderSquad(){
     view.innerHTML = '<div class="panel empty">未在该存档中识别到执教俱乐部。</div>';
     return;
   }
+  const activeTab = S.squadTab || 'roster';
+  let activeGroup = S.squadGroup || 'all';
+  const gCnt = {};
+  sq.forEach(p => { const k = groupKey(p); gCnt[k] = (gCnt[k]||0) + 1; });
+  const gDefs = [['all','全部'],['first','一线队'],['u21','U21'],['u18','U18']];
+  ['u23','u19','u20','reserves','b','c','other'].forEach(k => { if(gCnt[k]) gDefs.push([k, GROUP_LABELS[k]||'其他']); });
+  if(activeGroup !== 'all' && !gCnt[activeGroup]) activeGroup = 'all';
+  S.squadGroup = activeGroup;
+  const gTabs = '<div class="group-tabs" id="squadGroupTabs">' + gDefs.map(([k,label]) =>
+    '<button class="group-tab'+(k===activeGroup?' on':'')+'" data-g="'+k+'">'+label+' <b>'+(k==='all'?sq.length:(gCnt[k]||0))+'</b></button>'
+  ).join('') + '</div>';
+  view.innerHTML =
+    gTabs +
+    '<div class="sub-tabs" id="squadTabs">'+
+      '<button class="sub-tab" data-stab="roster">球员明细</button>'+
+      '<button class="sub-tab" data-stab="xp">比赛经验</button>'+
+      '<button class="sub-tab" data-stab="value">合同与身价</button>'+
+    '</div>'+
+    '<div id="squadTab-roster"></div>'+
+    '<div id="squadTab-xp" class="hidden"></div>'+
+    '<div id="squadTab-value" class="hidden"></div>';
+  const el = $('#squadTab-roster');
+  const gSq = activeGroup === 'all' ? sq : sq.filter(p => groupKey(p) === activeGroup);
   const cnt = [0,0,0,0,0,0];
-  sq.forEach(p => { if(p.t >= 0 && p.t <= 5) cnt[p.t]++; });
-  const total = sq.length;
+  gSq.forEach(p => { if(p.t >= 0 && p.t <= 5) cnt[p.t]++; });
+  const total = gSq.length;
   const segs = [1,2,3,4,5].filter(t => cnt[t] > 0).map(t =>
     '<i class="'+tierClass(t)+'" style="width:'+(cnt[t]/total*100).toFixed(2)+'%;background:var(--tc)" title="'+t+'档 '+TIER_PCT_TXT[t]+'：'+cnt[t]+' 人"></i>'
   ).join('');
   const legend = [1,2,3,4,5].map(t =>
     '<span class="'+tierClass(t)+'"><i class="dot" style="background:var(--tc)"></i>'+t+'档 '+TIER_PCT_TXT[t]+' <b>'+cnt[t]+'</b> 人</span>'
   ).join('') + (cnt[0] ? '<span class="tier-0"><i class="dot" style="background:var(--tc)"></i>未定档 <b>'+cnt[0]+'</b> 人</span>' : '');
-  const chgCount = sq.filter(p => p.chg).length;
-  const sorted = sortRows(sq, S.squadSort.key, S.squadSort.dir);
+  const chgCount = gSq.filter(p => p.chg).length;
+  const sorted = sortRows(gSq, S.squadSort.key, S.squadSort.dir);
 
-  view.innerHTML =
+  el.innerHTML =
   '<div class="panel pad">'+
-    '<div class="sec-title"><h2>阵容档位分布</h2><span class="hint">'+total+' 人 · 与上次读取对比</span>'+(chgCount?'<span class="right" style="color:var(--accent);font-weight:600">'+chgCount+' 人档位变化</span>':'')+'</div>'+
+    '<div class="sec-title"><h2>阵容档位分布</h2><span class="hint">'+(activeGroup==='all'?'全部':esc(GROUP_LABELS[activeGroup]||'其他'))+' '+total+' 人 · 与上次读取对比</span>'+(chgCount?'<span class="right" style="color:var(--accent);font-weight:600">'+chgCount+' 人档位变化</span>':'')+'</div>'+
     '<div class="dist">'+segs+'</div>'+
     '<div class="legend">'+legend+'</div>'+
   '</div>'+
@@ -1157,10 +1209,10 @@ function renderSquad(){
         th('合同剩余', 'daysLeft', S.squadSort)+
         '<th>变化</th>'+
       '</tr></thead>'+
-      '<tbody>'+ sorted.map(squadRow).join('') +'</tbody>'+
+      '<tbody>'+ (sorted.length ? sorted.map(squadRow).join('') : '<tr><td colspan="10" class="muted" style="text-align:center;padding:26px 0">该梯队暂无球员</td></tr>') +'</tbody>'+
     '</table></div>'+
   '</div>'+
-  '<p class="hint">球员默认显示中文名（由游戏语言库逐词翻译，下方小字为英文原名）。点击任意一行查看详情。档位上限 CA = PA × 档位百分比（向下取整）；“高于现档上限”表示球员曾在更高档位拿到过 CA，重掷到低档后已获 CA 不回落。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。身价为存档当前值；合同剩余 ≤450 天进入贬值区。</p>';
+  '<p class="hint">球员默认显示中文名（来自游戏语言库，下方小字为英文原名）。点击任意一行在抽屉中查看完整详情（含 15 位置熟练度）。顶部可按<b>一线队 / U21 / U18</b> 分栏查看（按存档中球员所属梯队，而非仅按年龄）；分栏同时作用于“球员明细 / 比赛经验 / 合同与身价”三个子页。档位上限 CA = PA × 档位百分比（向下取整）；“高于现档上限”表示球员曾在更高档位拿到过 CA，重掷到低档后已获 CA 不回落。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。身价为存档当前值；合同剩余 ≤450 天进入贬值区。</p>';
 
   $$('#squadTable th.sortable').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.sort;
@@ -1169,11 +1221,23 @@ function renderSquad(){
     renderSquad();
   }));
   $$('#squadTable tbody tr').forEach(tr => tr.addEventListener('click', () => openDrawer(Number(tr.dataset.uid))));
+  $('#squadTabs').addEventListener('click', e => {
+    const b = e.target.closest('.sub-tab'); if(!b) return;
+    switchSquadTab(b.dataset.stab);
+  });
+  $('#squadGroupTabs').addEventListener('click', e => {
+    const b = e.target.closest('.group-tab'); if(!b) return;
+    S.squadGroup = b.dataset.g || 'all';
+    renderSquad();
+  });
+  renderXp();
+  renderValue();
+  switchSquadTab(activeTab);
 }
 function squadRow(p){
   const sub = (p.p || '—') + ' · ' + (p.a > 0 ? p.a + ' 岁' : '年龄未知') + (p.loan ? ' · 租借' : '');
   return '<tr class="clickable '+tierClass(p.t)+'" data-uid="'+p.u+'">'+
-    '<td>'+nameCell(p, esc(sub))+'</td>'+
+    '<td>'+nameCell(p, groupTag(p)+esc(sub))+'</td>'+
     '<td><span class="num">'+p.ca+'</span><span class="muted"> / '+(p.pa > 0 ? p.pa : '—')+'</span></td>'+
     '<td>'+scoreCell(p)+'</td>'+
     '<td>'+tierPill(p)+'</td>'+
@@ -1365,10 +1429,11 @@ function exportAllCsv(){
    页面 4：比赛经验
    ===================================================================== */
 function renderXp(){
-  const el = $('#page-xp');
+  const el = $('#squadTab-xp');
+  if(!el) return;
   const d = S.data;
-  const sq = d.players.filter(p => p.mine);
-  if(!sq.length){ el.innerHTML = '<div class="panel empty">未识别到执教俱乐部。</div>'; return; }
+  const sq = squadPlayers();
+  if(!sq.length){ el.innerHTML = '<div class="panel empty">该梯队暂无球员。</div>'; return; }
   const ctx = d.xp_ctx || {};
 
   const rows = sortRows(sq, S.xpSort.key, S.xpSort.dir);
@@ -1470,7 +1535,7 @@ function xpRow(p){
   }
   const free = e && e.free;
   return '<tr class="clickable" data-uid="'+p.u+'">'+
-    '<td>'+nameCell(p, (p.a>0?p.a+' 岁':'')+' · '+esc(p.p||'—')+(free?' · U18 免费档':'')+(ss && ss.nc ? ' · 青年/非竞争赛事' : ''))+'</td>'+
+    '<td>'+nameCell(p, groupTag(p)+(p.a>0?p.a+' 岁':'')+' · '+esc(p.p||'—')+(free?' · U18 免费档':'')+(ss && ss.nc ? ' · 青年/非竞争赛事' : ''))+'</td>'+
     '<td>'+appsTxt+'</td>'+
     '<td>'+minTxt+'</td>'+
     '<td>'+ratingTxt+'</td>'+
@@ -1527,10 +1592,11 @@ function updateXpCalc(){
    页面 5：合同与身价
    ===================================================================== */
 function renderValue(){
-  const el = $('#page-value');
+  const el = $('#squadTab-value');
+  if(!el) return;
   const d = S.data;
-  const sq = d.players.filter(p => p.mine);
-  if(!sq.length){ el.innerHTML = '<div class="panel empty">未识别到执教俱乐部。</div>'; return; }
+  const sq = squadPlayers();
+  if(!sq.length){ el.innerHTML = '<div class="panel empty">该梯队暂无球员。</div>'; return; }
   const totalVal = sq.reduce((a,p) => a + (p.val || 0), 0);
   const totalWage = sq.reduce((a,p) => a + (p.wage || 0), 0);
   const exp = sq.filter(p => p.daysLeft != null && p.daysLeft >= 0 && p.daysLeft <= 450 && !p.loan).length;
@@ -1576,7 +1642,7 @@ function renderValue(){
         '<li><b>24 岁及以下</b>：至少抬到俱乐部球探的潜力估值（用评估潜力，不是真实 PA）</li>'+
         '<li>最终低于约 1,000 归零</li>'+
       '</ul></div>'+
-      '<div class="mech"><h4>本页怎么用</h4><ul>'+
+      '<div class="mech"><h4>怎么用</h4><ul>'+
         '<li>“身价”与“周薪”是存档里的当前值；标签按规则给出提醒，不会重新计算价格（缺少各国价格表）。</li>'+
         '<li><b>合同 &lt;450 天</b>：身价进入逐日递减区，想卖人尽量在 450 天前续约或出手。</li>'+
         '<li><b>U24 潜力溢价</b>：年轻球员身价含球探潜力估值，可能远高于当前 CA 对应的价值。</li>'+
@@ -1604,7 +1670,7 @@ function valRow(p){
     remain = '<b class="num"'+cls+'>' + p.daysLeft + ' 天</b>';
   }
   return '<tr class="clickable" data-uid="'+p.u+'">'+
-    '<td>'+nameCell(p, esc(p.p||'—'))+'</td>'+
+    '<td>'+nameCell(p, groupTag(p)+esc(p.p||'—'))+'</td>'+
     '<td class="num soft">'+(p.a>0?p.a+' 岁':'—')+'</td>'+
     '<td><span class="num">'+p.ca+'</span><span class="muted"> / '+(p.pa>0?p.pa:'—')+'</span></td>'+
     '<td>'+scoreCell(p)+'</td>'+
@@ -1615,91 +1681,6 @@ function valRow(p){
     '<td class="soft">'+esc(p.statusCN)+'</td>'+
     '<td><div class="tags">'+tags+'</div></td>'+
   '</tr>';
-}
-
-/* =====================================================================
-   页面 6：位置熟练度
-   ===================================================================== */
-function renderPos(){
-  const el = $('#page-pos');
-  const d = S.data;
-  const sq = d.players.filter(p => p.mine && p.posq);
-  if(!sq.length){ el.innerHTML = '<div class="panel empty">未识别到执教俱乐部或缺少位置数据。</div>'; return; }
-  const st = S.posState;
-  const cov = POSITIONS.map((pos, i) => sq.filter(p => p.posq[i] >= 15).length);
-
-  const covChips = '<button class="cov-chip'+(st.pos === -1 ? ' on' : '')+'" data-pos="-1">全部球员 <b>'+sq.length+'</b></button>' +
-    POSITIONS.map((pos, i) => '<button class="cov-chip'+(st.pos === i ? ' on' : '')+'" data-pos="'+i+'" title="'+pos.cn+'（≥15 人数）">'+pos.code+' <b>'+cov[i]+'</b></button>').join('');
-
-  let rows = sq.slice();
-  if(st.pos >= 0) rows = rows.filter(p => p.posq[st.pos] >= st.min);
-  if(st.sort === 'name') rows.sort((a,b) => a.n.localeCompare(b.n, 'zh-Hans-CN'));
-  else if(st.pos >= 0) rows.sort((a,b) => b.posq[st.pos] - a.posq[st.pos] || b.bestPosRating - a.bestPosRating || b.ca - a.ca);
-  else rows.sort((a,b) => b.bestPosRating - a.bestPosRating || b.ca - a.ca);
-
-  el.innerHTML =
-  '<div class="panel pad">'+
-    '<div class="sec-title"><h2>FM27 位置熟练度阈值</h2><span class="hint">caiograco 2026-11-25 · 2 万组随机配置引擎测试</span></div>'+
-    '<div class="pos-legend">'+
-      '<span class="pl"><span class="pswatch pc16">16+</span> 无可测代价</span>'+
-      '<span class="pl"><span class="pswatch pc15">15</span> 起出现（很轻微）</span>'+
-      '<span class="pl"><span class="pswatch pc12">10–14</span> 有代价：10 时单外场约 −0.04 xPts/场</span>'+
-      '<span class="pl"><span class="pswatch pcLow">1–9</span> 外场不再加深；门将更低更严重</span>'+
-    '</div>'+
-    '<p class="hint">全队都错位到 10：约 −0.35 xPts、−0.64 分/场（一个赛季约 24 分）；门将单独 10：约 −0.27 分/场、多丢 0.42 球；前锋代价最大（10 时约 1.9 分/赛季），边后卫/中卫单人错位代价较小。引擎读取的是战术位置上“该位置熟练度”，≥16 为无损。</p>'+
-  '</div>'+
-  '<div class="gap"></div>'+
-  '<div class="panel">'+
-    '<div class="toolbar" style="gap:8px">'+
-      '<div class="toolbar-row">'+
-        '<span class="muted" style="font-size:12.5px">位置覆盖（≥15 人数）</span>'+
-        '<div class="cov-chips" id="covChips">'+covChips+'</div>'+
-      '</div>'+
-      '<div class="toolbar-row">'+
-        '<div class="field-inline">筛选阈值 <select id="posMin">'+
-          '<option value="15"'+ (st.min===15?' selected':'') +'>≥15（可用）</option>'+
-          '<option value="16"'+ (st.min===16?' selected':'') +'>≥16（无代价）</option>'+
-          '<option value="12"'+ (st.min===12?' selected':'') +'>≥12</option>'+
-          '<option value="10"'+ (st.min===10?' selected':'') +'>≥10</option>'+
-        '</select> <span id="posFilterNote" class="muted"></span></div>'+
-        '<div class="field-inline">排序 <select id="posSort">'+
-          '<option value="best"'+ (st.sort==='best'?' selected':'') +'>最佳熟练度 ↓</option>'+
-          '<option value="name"'+ (st.sort==='name'?' selected':'') +'>姓名 A–Z</option>'+
-        '</select></div>'+
-        '<div class="spacer" style="flex:1"></div>'+
-        '<span class="muted" style="font-size:12.5px" id="posCount"></span>'+
-      '</div>'+
-    '</div>'+
-    '<div class="table-wrap" id="posTableWrap"></div>'+
-  '</div>'+
-  '<p class="hint">数值为存档中 15 个位置的 1–20 熟练度；深绿 = ≥16（无错位代价），浅绿 = 15，琥珀 = 10–14，灰色 = &lt;10。每行描边单元格为该球员最佳位置。点击球员行查看详情。</p>';
-
-  $('#covChips').addEventListener('click', e => {
-    const b = e.target.closest('.cov-chip'); if(!b) return;
-    S.posState.pos = Number(b.dataset.pos);
-    renderPos();
-  });
-  $('#posMin').addEventListener('change', e => { S.posState.min = parseInt(e.target.value, 10); renderPos(); });
-  $('#posSort').addEventListener('change', e => { S.posState.sort = e.target.value; renderPos(); });
-  renderPosTable(rows);
-}
-function renderPosTable(rows){
-  const st = S.posState;
-  $('#posCount').textContent = '显示 ' + rows.length + ' 人' + (st.pos >= 0 ? ' · ' + POSITIONS[st.pos].code + ' ≥ ' + st.min : '');
-  $('#posFilterNote').textContent = st.pos >= 0 ? '仅显示 ' + POSITIONS[st.pos].code + ' ≥ ' + st.min + ' 的球员' : '点击上方位置可筛选该位置球员';
-
-  const head = '<tr><th style="min-width:170px">球员</th>' + POSITIONS.map(p => '<th class="pos-th" title="'+p.cn+'">'+p.code+'</th>').join('') + '</tr>';
-  const body = rows.map(p => {
-    const cells = POSITIONS.map((pos, i) => {
-      const v = p.posq[i];
-      return '<td class="pos-td"><span class="poscell '+posCls(v)+(i === p.bestPosIndex ? ' best' : '')+'" title="'+pos.code+' '+pos.cn+'：'+v+'">'+v+'</span></td>';
-    }).join('');
-    return '<tr class="clickable" data-uid="'+p.u+'">'+
-      '<td class="name-td">'+nameCell(p, '最佳 '+p.bestPos.code+' '+p.bestPosRating+' · '+(p.a>0?p.a+' 岁':''))+'</td>'+
-      cells + '</tr>';
-  }).join('');
-  $('#posTableWrap').innerHTML = '<table class="grid pos-matrix" id="posTable"><thead>'+head+'</thead><tbody>'+(body || '<tr><td colspan="16"><div class="empty">没有符合该位置阈值的球员</div></td></tr>')+'</tbody></table>';
-  $$('#posTable tbody tr.clickable').forEach(tr => tr.addEventListener('click', () => openDrawer(Number(tr.dataset.uid))));
 }
 
 /* =====================================================================
@@ -1873,10 +1854,10 @@ function renderAbout(){
     '<p>caiograco 2026-12-04 研究（与 107,838 名球员 97.8% 吻合；27.2.0 更新后部分数值可能变）：每天重算 1/7 球员；顺序为 声望→国家价格表（权重最大）→ 位置（进攻 1.0 / 中场 0.95 / 后卫 0.9 / 门将 0.75）→ 年龄（30 岁后跌，门将 32）→ 合同（剩余 &lt;450 天逐日下调）→ 球队定位（明星 1.2 / 主力 1.0 / 轮换 0.9）→ 出场时间（+0.1 ~ −0.35）→ 24 岁及以下至少抬到球探潜力估值 → 低于约 1,000 归零。本应用只显示存档当前身价/周薪与规则标签，不重算价格（缺少各国价格表）。</p>'+
 
     '<h3>六、位置熟练度（FM27 引擎实测）</h3>'+
-    '<p>caiograco 2026-11-25 用 2 万组随机配置测试：熟练度 <b>≥16 无可测代价</b>，15 起出现（很小），10 时单名外场约 −0.04 xPts/场（≈1.4 分/赛季）；全队+门将 10 约 −0.35 xPts、−0.64 分/场；门将单独 10 约 −0.27 分/场、多丢 0.42 球；前锋代价最大（10 时约 1.9 分/赛季）；外场代价在 10 以下不再加深，门将一直加深到 5。引擎读取的是战术位置对应的熟练度。</p>'+
+    '<p>caiograco 2026-11-25 用 2 万组随机配置测试：熟练度 <b>≥16 无可测代价</b>，15 起出现（很小），10 时单名外场约 −0.04 xPts/场（≈1.4 分/赛季）；全队+门将 10 约 −0.35 xPts、−0.64 分/场；门将单独 10 约 −0.27 分/场、多丢 0.42 球；前锋代价最大（10 时约 1.9 分/赛季）；外场代价在 10 以下不再加深，门将一直加深到 5。引擎读取的是战术位置对应的熟练度。本页不再单独列出位置熟练度矩阵，仍可在每名球员的详情抽屉里查看 15 个位置评分。</p>'+
 
     '<h3>七、中文名（游戏语言库）</h3>'+
-    '<p>球员中文名来自玩家本机游戏安装目录的 <span class="mono">shared/data/database/db/&lt;版本&gt;/&lt;版本&gt;_fm/lang_db.dat</span>：其中的中文姓名表是“中文译名 ↔ 拉丁写法”对照（如 姆巴佩 ↔ Mbappé）。本应用只读取本机游戏文件，不联网、不分发游戏数据；解析结果按词匹配（优先整名与长词组，如 De Bruyne、van Dijk），日/韩/中球员按“姓+名”顺序拼成（孙兴慜、久保建英）。同名多译时取出现次数最多、用字最常见的译法，<b>因此可能与游戏内显示或媒体常用译名略有出入</b>；界面始终同时保留英文原名，搜索支持中英文。找不到游戏语言库时自动回退为英文名。</p>'+
+    '<p>球员中文名来自玩家本机游戏安装目录的 <span class="mono">shared/data/database/db/&lt;版本&gt;/&lt;版本&gt;_fm/lang_db.dat</span> 中的中文姓名表。该表有两类记录：<b>组合名记录</b>（多别名，如 <span class="mono">Nico / Paz</span> ↔ 尼科·帕斯、<span class="mono">Jorge / Lopes / Jorge Lopes</span> ↔ 若热·洛佩斯）保存的是某位球员的完整常用名译法，本应用优先按整名匹配；<b>单别名记录</b>（如 Haaland ↔ 哈兰德）才是逐词翻译的零件。之前把组合名里的单词也混进单词词典，正是中文名与游戏不一致的根源；现已分开。同名多译时取出现次数最多、用字最常见的译法，并对少量已对照游戏内显示确认的词条做了校正（如 Hao→郝、Quinn→坎、Jorge→若热）。日/韩/中球员按“姓+名”顺序拼成（郝刚、孙兴慜、久保建英）。界面始终同时保留英文原名，搜索支持中英文；可在 <span class="mono">work/cn_overrides.json</span> 中覆盖任意词条或整名。找不到游戏语言库时自动回退为英文名。</p>'+
 
     '<h3>八、数据与证据强度</h3>'+
     '<ul>'+
