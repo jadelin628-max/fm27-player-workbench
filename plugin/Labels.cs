@@ -85,7 +85,7 @@ namespace FM27GrowthOverlay
         static int s_seenReady, s_errorsLogged, s_windowErrors, s_debugLines;
         static long s_windowStart;
         static float s_nextReask, s_nextPrune;
-        static bool s_cleanupPending;
+        static bool s_cleanupPending, s_loggedFirstAttach;
 
         internal static bool Disabled;
         internal static bool DriverAlive;
@@ -485,6 +485,16 @@ namespace FM27GrowthOverlay
 
         internal static void SlowTick(float now)
         {
+            if (!s_loggedFirstAttach && !Disabled && S.Visible.Value)
+            {
+                int att = 0;
+                foreach (var t in s_trackers.Values) if (t.Label?.panel != null && t.Text != null) att++;
+                if (att > 0)
+                {
+                    s_loggedFirstAttach = true;
+                    Plugin.L.LogInfo($"[ui] Labels attached and visible on screen ({att}). {StatusSummary()}");
+                }
+            }
             if (now >= s_nextReask || s_seenReady != Memory.Ready)
             {
                 s_seenReady = Memory.Ready;

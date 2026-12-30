@@ -59,7 +59,8 @@ namespace FM27GrowthOverlay
         static readonly byte* s_mem = (byte*)NativeMemory.Alloc((nuint)(ChunkSize + 2 * BlockLength));
         static long MemStart => (long)s_mem;
         static long MemEnd => (long)s_mem + ChunkSize + 2 * BlockLength;
-        static bool s_noClasses;
+        static string s_lastLoggedStatus = "";
+        static long s_nextEmptyRetry;
         static long s_attrVt;
         static volatile Dictionary<int, (long p, int kind)> s_index;
         static volatile bool s_busy;
@@ -227,9 +228,35 @@ namespace FM27GrowthOverlay
             BitConverter.ToInt64(b.Slice(at + s_personAt[kind])) == s_personVt[kind] &&
             (id < 0 || (BitConverter.ToInt32(b.Slice(at + s_personAt[kind] + IdAt)) & 0xFFFFFF) == id);
 
+        static void SetStatus(string st, bool alwaysLog = false)
+        {
+            Status = st;
+            if (st != s_lastLoggedStatus || alwaysLog)
+            {
+                s_lastLoggedStatus = st;
+                if (st.Contains("not loaded") || st.Contains("not found") || st.Contains("failed"))
+                    Plugin.L.LogInfo("[index] " + st + " (will retry automatically)");
+                else
+                    Plugin.L.LogInfo("[index] " + st);
+            }
+        }
+
+        // Called from Driver's 1-second slow tick: keeps retrying until game_plugin.dll is loaded and players are indexed.
+        internal static void Maintain()
+        {
+            if (s_busy) return;
+            long now = Environment.TickCount64;
+            if (Count == 0 && now >= s_nextEmptyRetry)
+            {
+                s_nextEmptyRetry = now + 10_000; // retry every 10 s until index is built
+                Interlocked.Exchange(ref s_lastBuild, 0); // bypass backoff
+                RequestBuild(false);
+            }
+        }
+
         static void RequestBuild(bool stale)
         {
-            if (s_busy || s_noClasses) return;
+            if (s_busy) return;
             long now = Environment.TickCount64;
             if (now - Interlocked.Read(ref s_lastBuild) < Logic.RebuildDelayMs(stale, Count, s_previousIndexed)) return;
             Interlocked.Exchange(ref s_lastBuild, now);
@@ -242,8 +269,8 @@ namespace FM27GrowthOverlay
             var started = Environment.TickCount64;
             try
             {
-                if (s_personVt[0] == 0 && !FindClasses()) { s_noClasses = true; return; }
-                Status = "indexing players...";
+                if (s_personVt[0] == 0 && !FindClasses()) return; // game_plugin.dll may not be loaded yet; Maintain() retries
+                SetStatus("indexing players...");
                 var index = new Dictionary<int, (long, int)>(400_000);
                 var buf = new Span<byte>(s_mem, ChunkSize);
                 var block = new Span<byte>(s_mem + ChunkSize + BlockLength, BlockLength);
@@ -282,12 +309,11 @@ namespace FM27GrowthOverlay
                 s_previousIndexed = Count;
                 s_index = index;
                 Interlocked.Increment(ref s_ready);
-                Status = $"{index.Count} players indexed ({scanned >> 20} MB scanned in {(Environment.TickCount64 - started) / 1000.0:0.0} s)";
-                Plugin.L.LogInfo(Status);
+                SetStatus($"{index.Count} players indexed ({scanned >> 20} MB scanned in {(Environment.TickCount64 - started) / 1000.0:0.0} s)", true);
             }
             catch (Exception e)
             {
-                Status = "index failed: " + e.Message;
+                SetStatus("index failed: " + e.Message);
                 Plugin.L.LogError($"[index] {e}");
             }
             finally { s_busy = false; }
@@ -297,14 +323,14 @@ namespace FM27GrowthOverlay
         {
             Status = "finding FM classes...";
             long mod = (long)GetModuleHandleW("game_plugin.dll");
-            if (mod == 0) { Status = "game_plugin.dll not loaded"; return false; }
+            if (mod == 0) { SetStatus("game_plugin.dll not loaded yet"); return false; }
             var secs = Sections(mod);
             long person = MemoryScan.FindVtable(secs, mod, "ACTUAL_PLAYER", 0x288);
             long player = MemoryScan.FindVtable(secs, mod, "ACTUAL_PLAYER", 0);
             long attr = MemoryScan.FindVtable(secs, mod, "PLAYING_DATA", 0);
             if (person == 0 || player == 0 || attr == 0)
             {
-                Status = $"FM classes not found in this build (person {person:X}, player {player:X}, attr {attr:X})";
+                SetStatus($"FM classes not found in this build (person {person:X}, player {player:X}, attr {attr:X})");
                 Plugin.L.LogError(Status);
                 return false;
             }
@@ -316,7 +342,7 @@ namespace FM27GrowthOverlay
             s_playerVt[0] = player;
             s_attrVt = attr;
             s_personVt[0] = person;
-            Plugin.L.LogInfo($"FM classes: person 0x{person - mod:X} player 0x{player - mod:X} attr 0x{attr - mod:X}");
+            Plugin.L.LogInfo($"FM classes found: person 0x{person - mod:X} player 0x{player - mod:X} attr 0x{attr - mod:X}");
             return true;
         }
 

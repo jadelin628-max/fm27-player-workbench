@@ -14,7 +14,7 @@ namespace FM27GrowthOverlay
     public class Plugin : BasePlugin
     {
         public const string Guid = "com.jadelin628.fm27growth";
-        public const string Version = "1.0.0";
+        public const string Version = "1.0.1";
 
         internal static ManualLogSource L;
         internal static Settings S;
@@ -95,6 +95,7 @@ namespace FM27GrowthOverlay
             {
                 _nextSlowTick = now + 1f;
                 Memory.PollSaveCache();
+                Memory.Maintain();
             }
             if (Labels.Disabled) { Labels.CleanupIfDisabled(); return; }
 
@@ -102,6 +103,7 @@ namespace FM27GrowthOverlay
             {
                 // Also reload config file on toggle so users editing .cfg see changes without restarting.
                 try { Plugin.Cfg.Reload(); } catch { }
+                if (Labels.Disabled) Labels.Enable();
                 Plugin.S.Visible.Value = !Plugin.S.Visible.Value;
                 Labels.ReapplyAll();
                 Labels.ApplyAll();

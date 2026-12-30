@@ -77,3 +77,14 @@ dotnet run --project plugin/tests/GrowthTests.csproj -c Debug
 ## 许可
 
 本插件代码采用 [MIT](../LICENSE) 许可；其中 `MemoryScan.cs`、内存索引与 `Labels.cs` 的 UI 注入机制改编自 MIT 许可的 `fm27-ability-numbers`（见 `LICENSE-ability-numbers-MIT.txt`）。
+
+## 排障记录
+
+- **1.0.0 → 1.0.1 修复：进游戏后完全看不到标签（与皮肤无关）**  
+  原因：BepInEx 在启动最早期调用插件 `Load()`，此时 FM27 引擎模块 `game_plugin.dll` 尚未加载进进程，类虚表查找失败；1.0.0 把该失败永久记为 `s_noClasses = true`，导致整局不再重试、球员内存索引为空。  
+  1.0.1 起改为每 10 秒自动重试直到索引建立完成，并在日志中输出进度。正常启动后可在 `BepInEx/LogOutput.log` 看到：
+  - `FM27 Growth Overlay 1.0.1 loaded`
+  - `FM classes found: person ... player ... attr ...`
+  - `[index] xxxxx players indexed (...)`
+  - 打开带 CA/PA 星星的球员资料页后：`[ui] Labels attached and visible on screen (...)`
+- **在哪个界面看标签**：最稳妥的是打开任意球员的**个人资料主页**（有 CA/PA 星星和顶部横幅的位置）。阵容列表（SquadScreen）只有在当前列表视图包含“能力 / 潜力”星星列时，行内才会出现星星旁标签。按 **F8** 可切换显示/隐藏并在日志打印 `StatusSummary`（含 `trackers`、`attached`、`Memory.Status`）。
