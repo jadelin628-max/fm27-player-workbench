@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+*.pyo
+
+# 运行时缓存与快照（可能包含个人存档数据）
+/work/
+/snapshots/
+*.log
+
+# 构建产物
+/build_out/
+*.exe
+*.spec
+
+# 测试 / 编辑器临时文件
+.chrome-qa/
+.idea/
+.vscode/

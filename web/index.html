@@ -1,0 +1,2224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM27 球员工作台</title>
+<style>
+:root{
+  --bg:#eef1f5; --surface:#ffffff; --surface-2:#f8f9fb; --line:#e3e7ee; --line-2:#eef1f5;
+  --ink:#17202e; --ink-2:#475467; --ink-3:#7a8699;
+  --accent:#1d6f5c; --accent-2:#e7f4ef;
+  --radius:14px; --shadow:0 1px 2px rgba(16,24,40,.04), 0 10px 28px -18px rgba(16,24,40,.22);
+}
+.tier-0{--tc:#6b7789; --tbg:#eef1f5;}
+.tier-1{--tc:#b5473c; --tbg:#fbeceb;}
+.tier-2{--tc:#bd6a1c; --tbg:#fdf0e1;}
+.tier-3{--tc:#92720d; --tbg:#faf3d7;}
+.tier-4{--tc:#2c7a68; --tbg:#e5f3ef;}
+.tier-5{--tc:#2f5ed0; --tbg:#e8effc;}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Segoe UI",system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--accent)}
+.muted{color:var(--ink-3)}
+.num{font-variant-numeric:tabular-nums;font-weight:650}
+.num.soft{font-weight:500;color:var(--ink-2)}
+
+/* ---------- app shell ---------- */
+.app{display:flex;min-height:100vh}
+.sidebar{position:fixed;inset:0 auto 0 0;width:228px;z-index:40;display:flex;flex-direction:column;padding:18px 14px 14px;background:linear-gradient(180deg,#0f2b25 0%,#123b31 55%,#0f2f28 100%);color:#dfe9e5}
+.brand{display:flex;gap:11px;align-items:center;padding:2px 6px 14px}
+.logo{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#5ad7ae,#1d8a70);color:#08231d;display:grid;place-items:center;font-weight:800;font-size:14px;letter-spacing:.4px;flex:none}
+.brand h1{color:#fff;font-size:16px;margin:0;line-height:1.2;white-space:nowrap}
+.brand .sub{color:#8fb3a9;font-size:10.5px;letter-spacing:.2px;margin-top:2px;white-space:nowrap}
+.nav{display:flex;flex-direction:column;gap:2px;margin-top:8px}
+.nav-sec{font-size:10.5px;color:#6f978c;padding:12px 10px 4px;letter-spacing:1px}
+.nav-btn{display:flex;align-items:center;gap:10px;width:100%;border:none;background:transparent;color:#c7dad4;padding:9px 10px;border-radius:9px;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left;transition:background .14s,color .14s}
+.nav-btn:hover{background:rgba(255,255,255,.07);color:#fff}
+.nav-btn.on{background:rgba(255,255,255,.14);color:#fff}
+.nav-btn svg{width:17px;height:17px;flex:none;opacity:.9}
+.nav-btn .cnt{margin-left:auto;font-size:11px;font-weight:600;background:rgba(255,255,255,.13);padding:1px 7px;border-radius:999px;color:#d7e8e2}
+.side-foot{margin-top:auto;padding:12px 8px 2px;font-size:10.5px;color:#7da297;line-height:1.7;border-top:1px solid rgba(255,255,255,.08)}
+.side-exit{margin-top:8px;width:100%;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#dbe9e4;border-radius:8px;padding:7px 8px;font-size:12px;font-weight:600;cursor:pointer;transition:background .14s,color .14s}
+.side-exit:hover{background:rgba(255,255,255,.14);color:#fff}
+.main{flex:1;margin-left:228px;min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.93);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar-in{max-width:1460px;margin:0 auto;padding:13px 26px 8px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.page-head{min-width:0}
+.page-head h1{font-size:20px;margin:0;letter-spacing:.1px}
+.page-head p{margin:2px 0 0;font-size:12.5px;color:var(--ink-3)}
+.top-actions{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+select.save-select{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 10px;font-size:13px;max-width:230px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 12px;font-size:13px;cursor:pointer;transition:.15s;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:#cdd5df;background:#f8fafc}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#175c4d}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.small{padding:5px 10px;font-size:12px;border-radius:8px}
+.meta{max-width:1460px;margin:0 auto;padding:0 26px 9px;display:flex;gap:5px 16px;flex-wrap:wrap;font-size:12px;color:var(--ink-3)}
+.meta b{color:var(--ink-2);font-weight:600}
+.content{max-width:1460px;width:100%;margin:0 auto;padding:16px 26px 70px}
+.page{display:block}
+.hidden{display:none !important}
+
+/* ---------- generic ---------- */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.pad{padding:16px 18px}
+.sec-title{display:flex;align-items:center;gap:10px;margin:0 0 10px;flex-wrap:wrap}
+.sec-title h2{font-size:15px;margin:0;font-weight:700}
+.sec-title .hint{font-size:12px;color:var(--ink-3);font-weight:400}
+.sec-title .right{margin-left:auto;font-size:12px;color:var(--ink-3)}
+.gap{height:12px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.hint{font-size:11.5px;color:var(--ink-3);line-height:1.65;margin:8px 0 0}
+.hint b{color:var(--ink-2)}
+
+/* ---------- stat cards ---------- */
+.stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.stats.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.stat{padding:14px 16px;min-width:0}
+.stat .lab{font-size:12px;color:var(--ink-3);font-weight:600;letter-spacing:.2px;white-space:nowrap}
+.stat .val{font-size:25px;font-weight:750;letter-spacing:-.5px;margin-top:4px;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap}
+.stat .val small{font-size:12px;font-weight:500;color:var(--ink-3);margin-left:3px;letter-spacing:0}
+.stat .sub{font-size:11.5px;color:var(--ink-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .sub.wrap{white-space:normal;line-height:1.5}
+
+/* ---------- distribution ---------- */
+.dist{display:flex;height:15px;border-radius:8px;overflow:hidden;background:#eef1f5;gap:2px}
+.dist i{display:block;min-width:2px}
+.legend{display:flex;gap:8px 16px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--ink-2)}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.legend b{font-weight:700}
+.dot{width:9px;height:9px;border-radius:3px;display:inline-block;flex:none}
+
+/* ---------- tables ---------- */
+.table-wrap{overflow-x:auto;border-radius:0 0 var(--radius) var(--radius)}
+table.grid{border-collapse:separate;border-spacing:0;width:100%;font-size:13.5px}
+table.grid thead th{position:sticky;top:0;background:#f7f9fb;color:var(--ink-3);font-size:12px;font-weight:600;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:2}
+table.grid thead th:first-child{padding-left:18px}
+table.grid thead th:last-child{padding-right:18px}
+table.grid tbody td{padding:9px 12px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+table.grid tbody td:first-child{padding-left:18px}
+table.grid tbody td:last-child{padding-right:18px}
+table.grid tbody tr:last-child td{border-bottom:none}
+table.grid tbody tr.clickable{cursor:pointer;transition:background .12s}
+table.grid tbody tr.clickable:hover{background:#f4f8fd}
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover{color:var(--ink)}
+th .arr{font-size:10px;margin-left:3px;opacity:.85}
+.p-cell{display:flex;align-items:center;gap:10px;min-width:160px}
+.avatar{width:30px;height:30px;border-radius:9px;background:#e9edf3;color:#56657b;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none;letter-spacing:.2px}
+.avatar.lg{width:46px;height:46px;border-radius:13px;font-size:15px;background:var(--tbg);color:var(--tc)}
+.p-name{font-weight:600;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.p-alt{font-size:10.5px;color:var(--ink-3);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;letter-spacing:.1px}
+.p-sub{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+.tier-pill{display:inline-flex;align-items:center;padding:3px 8px;border-radius:7px;font-size:12px;font-weight:700;background:var(--tbg);color:var(--tc);white-space:nowrap}
+.st-cell{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
+.st{display:inline-flex;align-items:center;width:fit-content;padding:2px 7px;border-radius:6px;font-size:12px;font-weight:650}
+.st-capped{background:#fdf0e1;color:#a85c12}
+.st-over{background:#f0ebfa;color:#6547b3}
+.st-growing{background:#e6f4ee;color:#1b7054}
+.st-unrolled,.st-unknown{background:#eef1f5;color:#667085}
+.st-sub{font-size:11.5px;color:var(--ink-3)}
+.mini-bar{display:flex;align-items:center;gap:8px}
+.mini-track{position:relative;width:86px;height:6px;background:#e9edf2;border-radius:4px;flex:none}
+.mini-track i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--tc)}
+.mini-track b{position:absolute;top:-3px;bottom:-3px;width:2px;background:#344054;opacity:.5;border-radius:1px}
+.mini-txt{font-size:12px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.chg{font-size:12px;font-weight:700;padding:2px 6px;border-radius:6px;white-space:nowrap}
+.chg-up{background:#e6f4ee;color:#1b7054}
+.chg-down{background:#fdecea;color:#b42318}
+.sc-cell{display:flex;flex-direction:column;line-height:1.25;white-space:nowrap}
+.sc-cell b{font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.sc-lvl{font-size:11px;color:var(--ink-3)}
+.v-cell{display:flex;flex-direction:column;line-height:1.25;white-space:nowrap}
+.v-cell b{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.v-cell .v-sub{font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.empty{padding:44px 20px;text-align:center;color:var(--ink-3)}
+
+/* ---------- toolbar / filters ---------- */
+.toolbar{display:flex;flex-direction:column;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.toolbar-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.search{position:relative;flex:1;min-width:220px;max-width:340px}
+.search input{width:100%;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 11px 8px 32px;font-size:13px;outline:none}
+.search input:focus{border-color:#9fc4b9;box-shadow:0 0 0 3px rgba(29,111,92,.12)}
+.search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);opacity:.45}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--ink-2);transition:.12s;white-space:nowrap}
+.chip:hover{border-color:#cdd5df}
+.chip.on{background:var(--tc,#17202e);border-color:var(--tc,#17202e);color:#fff}
+.field-inline{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink-3);white-space:nowrap}
+.field-inline input[type=number]{width:72px;border:1px solid var(--line);border-radius:8px;padding:5px 7px;font-size:12.5px;background:#fff}
+.field-inline select{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:12.5px;background:#fff}
+.pager{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-3)}
+.pager b{color:var(--ink-2)}
+.subbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink-3)}
+
+/* ---------- overview ---------- */
+.ov-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;align-items:start}
+.mini-list{display:flex;flex-direction:column}
+.mini-row{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line-2);cursor:pointer;border-radius:6px}
+.mini-row:last-child{border-bottom:none}
+.mini-row:hover{background:#f6f9fd}
+.mini-row .rk{width:18px;font-size:11.5px;color:var(--ink-3);font-weight:700;text-align:center;flex:none}
+.mini-row .nm{font-weight:600;font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini-row .meta2{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+.mini-row .val{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.alert{display:flex;gap:10px;padding:9px 8px;border-radius:10px;cursor:pointer;border-bottom:1px solid var(--line-2)}
+.alert:last-child{border-bottom:none}
+.alert:hover{background:#f6f9fd}
+.alert .adot{width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none;background:#98a2b3}
+.alert.tone-warn .adot{background:#d9822b}
+.alert.tone-red .adot{background:#c0392b}
+.alert.tone-info .adot{background:#3e8e7e}
+.alert .atitle{font-size:13px;font-weight:650}
+.alert .adesc{font-size:11.5px;color:var(--ink-3);line-height:1.55}
+
+/* ---------- xp page ---------- */
+.target-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.fact{border:1px solid var(--line);border-radius:11px;padding:10px 12px;background:var(--surface-2)}
+.fact b{display:block;font-size:18px;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
+.fact span{font-size:11.5px;color:var(--ink-3)}
+.xp-gauge{position:relative;width:92px;height:7px;background:#e9edf2;border-radius:5px;flex:none;overflow:hidden}
+.xp-gauge i{display:block;height:100%;border-radius:5px}
+.xp-wrap{display:flex;align-items:center;gap:8px}
+.band-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:700;white-space:nowrap}
+.band-pill.xp6{background:#dff0fb;color:#1d5fa8}
+.band-pill.xp5{background:#e3f4ec;color:#17604c}
+.band-pill.xp4{background:#e8f2e6;color:#3d6e35}
+.band-pill.xp3{background:#faf3d7;color:#8a6d0b}
+.band-pill.xp2{background:#fdf0e1;color:#a85c12}
+.band-pill.xp1{background:#fbe9e7;color:#b5473c}
+.band-pill.xp0{background:#eef1f5;color:#7a8699}
+.xp-grid{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:12px;align-items:start}
+.xf-row{display:grid;grid-template-columns:138px 1fr 46px;align-items:center;gap:10px;padding:4px 0}
+.xf-row label{font-size:12.5px;color:var(--ink-2);white-space:nowrap}
+.xf-row input[type=range]{width:100%;accent-color:var(--accent)}
+.xf-row select{grid-column:2 / span 2;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:#fff;font-size:12.5px}
+.xf-row .fv{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;font-size:12.5px}
+.xf-check{display:flex;gap:16px;flex-wrap:wrap;padding:6px 0 2px;font-size:12.5px;color:var(--ink-2)}
+.xf-check label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.xf-out{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.xf-out .fact b{font-size:21px}
+.formula{background:#f7f9fb;border:1px solid var(--line);border-radius:11px;padding:10px 12px;font-size:11.5px;color:var(--ink-2);line-height:1.75;font-family:Consolas,"SFMono-Regular",Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+
+/* ---------- position page ---------- */
+.pos-legend{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--ink-2)}
+.pl{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pswatch{display:inline-grid;place-items:center;width:22px;height:18px;border-radius:5px;font-size:10.5px;font-weight:700}
+.pos-matrix td.pos-td,.pos-matrix th.pos-th{text-align:center;padding:6px 4px;min-width:38px;font-variant-numeric:tabular-nums}
+.pos-matrix th.pos-th{font-size:11px;color:var(--ink-3);padding:8px 4px}
+.pos-matrix td.name-td{position:sticky;left:0;background:#fff;z-index:1;border-right:1px solid var(--line-2)}
+.pos-matrix tbody tr:hover td.name-td{background:#f4f8fd}
+.poscell{display:inline-grid;place-items:center;width:30px;height:26px;border-radius:7px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.pc16{background:#1d6f5c;color:#fff}
+.pc15{background:#dcefe8;color:#175c4c}
+.pc12{background:#fdf0d9;color:#96601a}
+.pcLow{background:#f2f4f7;color:#a3adbd;font-weight:500}
+.poscell.best{outline:2px solid #17202e;outline-offset:-2px}
+.cov-chips{display:flex;gap:6px;flex-wrap:wrap}
+.cov-chip{border:1px solid var(--line);background:#fff;border-radius:9px;padding:5px 9px;font-size:12px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;color:var(--ink-2);white-space:nowrap}
+.cov-chip b{font-variant-numeric:tabular-nums}
+.cov-chip:hover{border-color:#cdd5df}
+.cov-chip.on{background:#17202e;color:#fff;border-color:#17202e}
+
+/* ---------- drawer ---------- */
+.drawer-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.36);z-index:60;opacity:0;transition:opacity .18s}
+.drawer-backdrop.show{opacity:1}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(500px,100vw);background:#fff;z-index:70;box-shadow:-24px 0 60px -24px rgba(15,23,42,.4);transform:translateX(102%);transition:transform .22s cubic-bezier(.2,.7,.2,1);display:flex;flex-direction:column}
+.drawer.show{transform:none}
+.drawer-head{padding:18px 20px 15px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.drawer-head h2{font-size:18px;margin:0;line-height:1.3}
+.drawer-head .p-sub{margin-top:2px;white-space:normal}
+.xbtn{margin-left:auto;border:none;background:#f2f4f7;width:30px;height:30px;border-radius:9px;font-size:18px;line-height:1;cursor:pointer;color:var(--ink-2);flex:none}
+.xbtn:hover{background:#e7ebf0}
+.drawer-body{padding:15px 20px 30px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.tier-hero{border-radius:14px;padding:15px 16px 14px;background:var(--tbg);border:1px solid rgba(15,23,42,.06)}
+.hero-top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.kicker{font-size:11.5px;font-weight:700;color:var(--tc);letter-spacing:.6px}
+.tier-big{font-size:32px;font-weight:800;color:var(--tc);letter-spacing:-.5px;line-height:1}
+.tier-cap-txt{font-size:12.5px;color:var(--ink-2);font-weight:600}
+.ladder{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:13px}
+.lad{border-radius:9px;background:rgba(255,255,255,.62);padding:7px 4px 6px;text-align:center;opacity:.48;border:1.5px solid transparent}
+.lad b{display:block;font-size:13px}
+.lad span{display:block;font-size:11px;color:var(--ink-3);margin-top:1px}
+.lad.on{opacity:1;background:#fff;border-color:var(--tc);box-shadow:0 5px 14px -8px rgba(15,23,42,.35)}
+.lad.on b{color:var(--tc)}
+.tier-desc{font-size:12.5px;color:var(--ink-2);margin:11px 0 0;line-height:1.6}
+.card{border:1px solid var(--line);border-radius:13px;padding:14px 15px}
+.card h3{font-size:12.5px;margin:0 0 8px;color:var(--ink-3);font-weight:700;letter-spacing:.3px}
+.track{position:relative;height:98px;margin:22px 4px 2px}
+.track-bar{position:absolute;left:0;right:0;top:34px;height:11px;border-radius:6px;background:#e8ecf1;overflow:hidden}
+.track-bar i{display:block;height:100%;border-radius:6px}
+.tick{position:absolute;top:29px;width:2px;height:21px;background:rgba(255,255,255,.85);transform:translateX(-1px)}
+.capflag{position:absolute;top:20px;width:0;border-left:2px dashed var(--tc);height:39px}
+.capflag em{position:absolute;top:-17px;left:0;transform:translateX(-50%);font-style:normal;font-size:11px;font-weight:700;color:var(--tc);white-space:nowrap;background:#fff;padding:1px 6px;border-radius:6px;border:1px solid var(--line)}
+.capflag.right em{transform:translateX(-100%)}
+.cabubble{position:absolute;top:56px;transform:translateX(-50%);font-size:11.5px;font-weight:700;color:var(--ink);background:#fff;border:1px solid var(--line);padding:1px 7px;border-radius:6px;white-space:nowrap}
+.cabubble.right{transform:translateX(-100%)}
+.axis{position:absolute;top:77px;font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.axis.lo{left:0}.axis.hi{right:0}
+.kv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.kv{background:var(--surface-2);border-radius:10px;padding:7px 10px;min-width:0}
+.kv .k{font-size:11px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv .v{font-size:15.5px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv .v small{font-size:11px;font-weight:500;color:var(--ink-3);margin-left:2px}
+.odds{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.odd{display:grid;grid-template-columns:88px 1fr 46px;align-items:center;gap:8px;font-size:12px}
+.odd .ol{font-weight:650;color:var(--tc);white-space:nowrap}
+.odd .ob{height:7px;background:#eef1f5;border-radius:5px;overflow:hidden}
+.odd .ob i{display:block;height:100%;border-radius:5px;background:var(--tc)}
+.odd .pct{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.note{background:#f7f9fb;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:12.5px;color:var(--ink-2);line-height:1.65}
+.note b{color:var(--ink)}
+
+/* drawer new cards */
+.score-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.score-num b{font-size:30px;font-weight:800;letter-spacing:-.6px;font-variant-numeric:tabular-nums;line-height:1}
+.score-num span{font-size:12px;color:var(--ink-3);margin-left:4px}
+.lvl-pill{display:inline-block;padding:2px 8px;border-radius:7px;font-size:12px;font-weight:700;background:var(--accent-2);color:var(--accent);white-space:nowrap}
+.score-track{position:relative;height:44px;margin:18px 2px 2px}
+.score-track .stbar{position:absolute;left:0;right:0;top:10px;height:9px;border-radius:5px;background:#e8ecf1;overflow:hidden}
+.score-track .stbar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#4e9f9a,#1d6f5c)}
+.score-track .sttick{position:absolute;top:22px;width:2px;height:7px;background:rgba(23,32,46,.28);transform:translateX(-1px)}
+.score-track .stlab{position:absolute;top:31px;transform:translateX(-50%);font-size:10.5px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.score-track .stlab.right{transform:translateX(-100%)}
+.score-track .stlab.left{transform:none}
+table.score-detail td,table.score-detail th{padding:5px 6px;font-size:12px}
+table.simple{border-collapse:collapse;width:100%;font-size:12.5px;margin:2px 0 12px}
+table.simple th,table.simple td{border-bottom:1px solid var(--line-2);padding:6px 7px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.simple th:first-child,table.simple td:first-child{text-align:left}
+table.simple th{color:var(--ink-3);font-weight:600;font-size:11.5px}
+table.simple td.hl{font-weight:700;background:#f5f8ff}
+.tier-badge{display:inline-block;width:17px;text-align:center;font-size:10.5px;font-weight:700;border-radius:4px;padding:1px 0;margin-right:5px;background:#eef1f5;color:var(--ink-2)}
+.tier-badge.tS{background:#fdeceb;color:#b42318}
+.tier-badge.tA{background:#fdf0e1;color:#b0611a}
+.tier-badge.tB{background:#faf3d7;color:#8a6d0b}
+.tier-badge.tC{background:#e6f4ee;color:#1b7054}
+.tier-badge.tD{background:#eef1f5;color:#5b6b82}
+.pos-mini{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
+.pos-m{background:var(--surface-2);border-radius:8px;padding:4px 2px;text-align:center;line-height:1.15}
+.pos-m span{display:block;font-size:9.5px;color:var(--ink-3);letter-spacing:.2px}
+.pos-m b{display:block;font-size:13px;font-variant-numeric:tabular-nums}
+.pos-m.pc16{background:#1d6f5c}.pos-m.pc16 span,.pos-m.pc16 b{color:#fff}
+.pos-m.pc15{background:#dcefe8}.pos-m.pc15 b{color:#175c4c}
+.pos-m.pc12{background:#fdf0d9}.pos-m.pc12 b{color:#96601a}
+.pos-m.pcLow{background:#f4f6f9}.pos-m.pcLow b{color:#a3adbd;font-weight:500}
+.pos-m.best{box-shadow:0 0 0 2px #17202e inset}
+.tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.tag-warn{background:#fdf0e1;color:#a85c12}
+.tag-info{background:#e8effc;color:#2f5ed0}
+.tag-gray{background:#eef1f5;color:#667085}
+.tag-red{background:#fdecea;color:#b42318}
+.tags{display:flex;gap:5px;flex-wrap:wrap}
+.value-big{font-size:30px;font-weight:800;letter-spacing:-.6px;font-variant-numeric:tabular-nums;line-height:1.1}
+.xp-line{font-size:12px;color:var(--ink-2);line-height:1.6;margin-top:6px}
+.xp-line b{font-variant-numeric:tabular-nums}
+
+/* ---------- calculator ---------- */
+.calc-grid{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr);gap:14px;align-items:start}
+.field{display:grid;grid-template-columns:130px 1fr 42px;align-items:center;gap:10px;padding:5px 0}
+.field label{font-size:13px;color:var(--ink-2);white-space:nowrap}
+.field input[type=range]{width:100%;accent-color:var(--accent)}
+.field .fv{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.field select{grid-column:2 / span 2;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:#fff;font-size:13px}
+.field.check{grid-template-columns:1fr;padding:7px 0}
+.field.check label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.score-big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.score-big b{font-size:38px;font-weight:800;letter-spacing:-1px;font-variant-numeric:tabular-nums;line-height:1.1}
+.score-big span{font-size:12.5px;color:var(--ink-3)}
+.breakdown{display:flex;flex-direction:column;gap:3px;margin-top:8px;font-size:12.5px;color:var(--ink-2)}
+.breakdown div{display:flex;justify-content:space-between;gap:12px}
+.breakdown b{font-variant-numeric:tabular-nums}
+.calldout{font-size:12.5px;color:var(--ink-2);background:#f7f9fb;border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin-top:8px;font-family:Consolas,Menlo,monospace;line-height:1.6;word-break:break-word}
+details.mini{margin-top:12px;border:1px solid var(--line);border-radius:11px;padding:0 12px}
+details.mini summary{cursor:pointer;font-weight:650;font-size:12.5px;padding:9px 0;list-style:none;display:flex;align-items:center;gap:6px}
+details.mini summary::-webkit-details-marker{display:none}
+details.mini summary::before{content:"▸";color:var(--ink-3);transition:.15s}
+details.mini[open] summary::before{transform:rotate(90deg)}
+
+/* ---------- about ---------- */
+.prose{max-width:1020px}
+.prose h2{font-size:17px;margin:0 0 6px}
+.prose h3{font-size:14px;margin:20px 0 6px}
+.prose p,.prose li{font-size:13.5px;color:var(--ink-2);line-height:1.75}
+.prose ul{padding-left:20px;margin:6px 0}
+.mech-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.mech{border:1px solid var(--line);border-radius:13px;padding:14px 16px;background:#fff}
+.mech h4{margin:0 0 6px;font-size:13.5px}
+.mech p,.mech li{font-size:12.5px;color:var(--ink-2);line-height:1.7;margin:0}
+.mech ul{padding-left:18px;margin:4px 0 0}
+.mono{font-family:Consolas,Menlo,monospace;font-size:12px;background:#f4f6f9;padding:1px 5px;border-radius:5px}
+.tier-table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0 2px}
+.tier-table th,.tier-table td{border-bottom:1px solid var(--line-2);padding:8px 8px;text-align:left}
+.tier-table th{font-size:11.5px;color:var(--ink-3);font-weight:600}
+.src{font-size:12px;color:var(--ink-3);line-height:1.8}
+
+/* ---------- loading / toast ---------- */
+.loading{position:fixed;inset:0;background:rgba(243,245,248,.93);backdrop-filter:blur(5px);z-index:100;display:grid;place-items:center}
+.loading .box{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:26px 28px;width:min(440px,90vw);text-align:center}
+.spinner{width:34px;height:34px;border:3px solid #d7dde6;border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 14px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading h3{margin:0 0 4px;font-size:15px}
+.loading p{margin:4px 0 0;font-size:12.5px;color:var(--ink-3);line-height:1.6}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:#17202e;color:#fff;padding:9px 16px;border-radius:10px;font-size:13px;z-index:120;opacity:0;transition:.25s;pointer-events:none;box-shadow:0 12px 30px -10px rgba(0,0,0,.4)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- responsive ---------- */
+@media (max-width:1380px){
+  .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:1180px){
+  .ov-grid,.xp-grid{grid-template-columns:1fr}
+}
+@media (max-width:960px){
+  html,body{overflow-x:hidden}
+  .app{flex-direction:column;max-width:100vw;overflow-x:hidden}
+  .sidebar{position:sticky;inset:auto;width:100%;max-width:100vw;flex-direction:row;align-items:center;overflow-x:auto;padding:8px 12px;gap:8px}
+  .brand{padding:0;flex:none}
+  .brand .sub{display:none}
+  .brand h1{font-size:14px}
+  .nav{flex-direction:row;margin:0;gap:4px}
+  .nav-sec,.side-foot{display:none}
+  .nav-btn{padding:7px 10px;font-size:12.5px;white-space:nowrap}
+  .nav-btn .cnt{display:none}
+  .main{margin-left:0;width:100%;max-width:100vw;min-width:0}
+  .topbar-in{padding:12px 14px 8px}
+  .top-actions{margin-left:0;width:100%}
+  .top-actions .save-select{flex:1;min-width:0;max-width:none}
+  .meta{padding:0 14px 8px;max-width:100vw}
+  .content{padding:12px 14px 54px;max-width:100vw}
+  .calc-grid{grid-template-columns:1fr}
+  .mech-grid{grid-template-columns:1fr}
+}
+@media (max-width:720px){
+  .stats,.stats.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat .val{font-size:22px;white-space:normal}
+  .stat .sub{white-space:normal;line-height:1.5}
+  .target-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .xf-out{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .page-head h1{font-size:18px}
+  .xf-row{grid-template-columns:112px 1fr 40px}
+}
+@media (max-width:480px){
+  .stats,.stats.four{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">FM</div>
+      <div>
+        <h1>FM27 球员工作台</h1>
+        <div class="sub">TIER · SCORE · XP · VALUE</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="nav-sec">分析</div>
+      <button class="nav-btn on" data-page="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        总览</button>
+      <button class="nav-btn" data-page="squad">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg>
+        我的球队<span class="cnt" id="navSquadCnt"></span></button>
+      <button class="nav-btn" data-page="all">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        全库球员</button>
+      <div class="nav-sec">专项</div>
+      <button class="nav-btn" data-page="xp">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>
+        比赛经验</button>
+      <button class="nav-btn" data-page="value">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9v.01M18 15v.01"/></svg>
+        合同与身价</button>
+      <button class="nav-btn" data-page="pos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 10h4M17 10h4M3 14h4M17 14h4"/><circle cx="12" cy="12" r="2"/></svg>
+        位置熟练度</button>
+      <div class="nav-sec">工具</div>
+      <button class="nav-btn" data-page="calc">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M8 7h8M8 12h2M12 12h2M16 12h.01M8 16h2M12 16h2M16 16h.01"/></svg>
+        档位概率试算</button>
+      <button class="nav-btn" data-page="about">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 004 21.5z"/><path d="M4 19V5.5"/></svg>
+        机制说明</button>
+    </nav>
+    <div class="side-foot">数据来自本地存档副本<br>只读解析 · 不改原存档<div id="appExitWrap"></div></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-in">
+        <div class="page-head">
+          <h1 id="pageTitle">球队总览</h1>
+          <p id="pageSub"></p>
+        </div>
+        <div class="top-actions">
+          <select id="saveSelect" class="save-select" title="选择要读取的存档"></select>
+          <button id="refreshBtn" class="btn primary" title="重新复制并解析最新存档">↻ 读取最新存档</button>
+        </div>
+      </div>
+      <div class="meta" id="metaLine"></div>
+    </header>
+
+    <div class="content">
+      <section id="page-overview" class="page"></section>
+      <section id="page-squad" class="page hidden"></section>
+      <section id="page-all" class="page hidden"></section>
+      <section id="page-xp" class="page hidden"></section>
+      <section id="page-value" class="page hidden"></section>
+      <section id="page-pos" class="page hidden"></section>
+      <section id="page-calc" class="page hidden"></section>
+      <section id="page-about" class="page hidden"></section>
+    </div>
+  </div>
+</div>
+
+<div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+<aside id="drawer" class="drawer" aria-hidden="true"></aside>
+
+<div id="loading" class="loading hidden">
+  <div class="box">
+    <div class="spinner"></div>
+    <h3 id="loadTitle">正在读取存档</h3>
+    <p id="loadStep">准备中…</p>
+    <p id="loadElapsed" style="font-variant-numeric:tabular-nums">首次读取约 30–60 秒，之后刷新更快</p>
+    <button class="btn" id="loadCancel" style="margin-top:14px;display:none">关闭</button>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   FM27 球员工作台 · 前端
+   数据：/api/data（tier_core.py 解析存档副本）
+   ===================================================================== */
+const CAP = {1:0.70, 2:0.75, 3:0.85, 4:0.95, 5:1.00};
+const TIER_NAME = {0:'未定档', 1:'1档', 2:'2档', 3:'3档', 4:'4档', 5:'5档'};
+const TIER_PCT_TXT = {1:'70%', 2:'75%', 3:'85%', 4:'95%', 5:'100%', 0:'—'};
+const ST_LABEL = {capped:'已达档位上限', over:'高于现档上限', growing:'仍在成长', unrolled:'未定档', unknown:'数据缺失'};
+const ODDS = {
+  1:[30,60,5,5,0], 2:[25,55,15,5,0], 3:[20,50,25,5,0], 4:[15,45,35,5,0], 5:[10,40,45,5,0],
+  6:[9,35,50,5,1], 7:[8,30,55,5,2], 8:[7,25,60,5,3], 9:[6,20,65,5,4], 10:[5,10,70,10,5],
+  11:[4,5,65,20,6], 12:[3,5,60,25,7], 13:[2,5,55,30,8], 14:[1,5,50,35,9], 15:[0,5,45,40,10],
+  16:[0,5,35,45,15], 17:[0,5,25,50,20], 18:[0,5,15,55,25], 19:[0,5,5,60,30], 20:[0,0,5,60,35]
+};
+
+/* ---------- 属性打分权重表（v20261225） ---------- */
+const SCORE_BANDS = [1, 4, 8, 12, 16, 20];
+const SCORE_ATTRS = [
+  {label:'速度',    tier:'S', w:[16,14,12,11,10]},
+  {label:'爆发力',  tier:'S', w:[13,11,9,8.5,7.5]},
+  {label:'耐力',    tier:'S', w:[10,9,8,8,8]},
+  {label:'弹跳',    tier:'A', w:[5,5,5.5,6.5,7]},
+  {label:'抗压',    tier:'A', w:[18.5,3,2,1,1]},
+  {label:'预判',    tier:'A', w:[5,5,5,4,3.5]},
+  {label:'集中',    tier:'A', w:[4.5,4,4,3.5,3]},
+  {label:'工作投入',tier:'A', w:[15,1.5,0.5,0.5,0.5]},
+  {label:'强壮',    tier:'A', w:[9,4.5,2,1.5,1]},
+  {label:'平衡',    tier:'B', w:[6,3.5,2,1.5,1]},
+  {label:'射门',    tier:'B', w:[2,2,2,2,2]},
+  {label:'盘带',    tier:'B', w:[2,2,2,2,2]},
+  {label:'稳定',    tier:'C', w:[2,2,2,1.5,1]},
+  {label:'灵活',    tier:'C', w:[3,2.5,1,0.5,0.5]},
+  {label:'镇定',    tier:'C', w:[3,2,1.5,0,0]},
+  {label:'视野',    tier:'C', w:[2,1.5,1.5,0.5,0.5]},
+  {label:'远射',    tier:'C', w:[2,2,1,0.5,0.5]},
+  {label:'弱势脚',  tier:'C', w:[2,1.5,1,0.5,0.5]},
+  {label:'意志力',  tier:'D', w:[1.5,1,1,0.5,0]},
+  {label:'决断',    tier:'D', w:[1.5,1,0.5,0,0]},
+  {label:'头球',    tier:'D', w:[1.5,1,0.5,0,0]},
+  {label:'大赛',    tier:'D', w:[0.5,0.5,0.5,0.5,0]},
+  {label:'停球',    tier:'D', w:[1,0.5,0,0,0]},
+];
+const SCORE_MAX = 374.5;
+(function buildScoreLuts(){
+  for(const a of SCORE_ATTRS){
+    const lut = new Array(21).fill(0);
+    for(let v=1; v<=20; v++){
+      let s = 0;
+      for(let i=0; i<5; i++){
+        const lo = SCORE_BANDS[i], hi = SCORE_BANDS[i+1];
+        if(v <= lo) break;
+        s += Math.min(v - lo, hi - lo) * (a.w[i] / (hi - lo));
+        if(v <= hi) break;
+      }
+      lut[v] = s;
+    }
+    a.lut = lut;
+  }
+})();
+const SCORE_LEVELS = [
+  {min:300, short:'英超争冠', full:'英格兰超级联赛争冠级别'},
+  {min:290, short:'英冠争冠', full:'英格兰冠军联赛争冠级别'},
+  {min:275, short:'英甲争冠', full:'英格兰甲级联赛争冠级别'},
+  {min:260, short:'英乙争冠', full:'英格兰乙级联赛争冠级别'},
+  {min:250, short:'全国联赛争冠', full:'英格兰全国联赛争冠级别'},
+  {min:240, short:'南北联赛争冠', full:'英格兰南北联赛争冠级别'},
+];
+const SCORE_LOW = {short:'低于240', full:'低于 240 参考线'};
+const SCORE_REFS = [['哈兰德',334],['哈基米',318],['罗德里',310],['凯恩',309],['范戴克',305],['登贝莱',304],['亚马尔',301],['B费',299]];
+function scoreLevel(sc){
+  for(const l of SCORE_LEVELS) if(sc >= l.min) return l;
+  return SCORE_LOW;
+}
+
+/* ---------- 位置熟练度 ---------- */
+const POSITIONS = [
+  {key:'gk',  code:'GK',  cn:'门将'},
+  {key:'sw',  code:'SW',  cn:'清道夫'},
+  {key:'dl',  code:'DL',  cn:'左后卫'},
+  {key:'dc',  code:'DC',  cn:'中后卫'},
+  {key:'dr',  code:'DR',  cn:'右后卫'},
+  {key:'dm',  code:'DM',  cn:'后腰'},
+  {key:'ml',  code:'ML',  cn:'左前卫'},
+  {key:'mc',  code:'MC',  cn:'中场'},
+  {key:'mr',  code:'MR',  cn:'右前卫'},
+  {key:'aml', code:'AML', cn:'左边锋'},
+  {key:'amc', code:'AMC', cn:'前腰'},
+  {key:'amr', code:'AMR', cn:'右边锋'},
+  {key:'stc', code:'ST',  cn:'前锋'},
+  {key:'wbl', code:'WBL', cn:'左翼卫'},
+  {key:'wbr', code:'WBR', cn:'右翼卫'},
+];
+function posCls(v){ return v >= 16 ? 'pc16' : v >= 15 ? 'pc15' : v >= 10 ? 'pc12' : 'pcLow'; }
+
+/* ---------- 球队定位 ---------- */
+const SQUAD_STATUS_CN = {
+  STAR_PLAYER:'明星球员', IMPORTANT_PLAYER:'重要球员', REGULAR_STARTER:'常规首发', SQUAD_PLAYER:'轮换球员',
+  IMPACT_SUB:'超级替补', FRINGE_PLAYER:'边缘球员', EMERGENCY_BACKUP:'应急替补',
+  BREAKTHROUGH_PROSPECT:'突破型新星', FUTURE_PROSPECT:'未来之星', YOUNGSTER:'年轻球员', B_TEAM_REGULAR:'B队主力',
+  FIRST_CHOICE_GOALKEEPER:'一号门将', CUP_GOALKEEPER:'杯赛门将', DOMESTIC_CUP_GOALKEEPER:'国内杯赛门将',
+  CONTINENTAL_CUP_GOALKEEPER:'洲际杯赛门将', BACKUP:'替补', GOALKEEPER_EMERGENCY_BACKUP:'门将应急替补',
+  SURPLUS_TO_REQUIREMENTS:'冗员', UNKNOWN:'未知'
+};
+
+/* ---------- 页面元数据 ---------- */
+const PAGES = {
+  overview:{title:'球队总览', sub:'阵容健康度、档位、属性分、身价与优先关注提醒'},
+  squad:{title:'我的球队', sub:'全队明细：CA/PA、属性分、隐藏档位、身价与合同倒计时'},
+  all:{title:'全库球员', sub:'全库搜索、多维筛选、排序与 CSV 导出'},
+  xp:{title:'比赛经验', sub:'FM24 比赛经验模型：出场分钟如何转化为成长点数（估算）'},
+  value:{title:'合同与身价', sub:'身价、周薪、合同倒计时与 FM27 身价规则标签'},
+  pos:{title:'位置熟练度', sub:'15 个位置评分矩阵与 FM27 错位成本阈值'},
+  calc:{title:'档位概率试算', sub:'计分公式 → 1–20 行 → 五档概率'},
+  about:{title:'机制说明', sub:'档位、属性打分、比赛经验、身价与位置熟练度的口径和来源'},
+};
+
+/* ---------- 全局状态 ---------- */
+const S = {
+  data: null, saves: [], saveName: null, page: 'overview',
+  squadSort: {key:'ca', dir:-1},
+  all: {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, sort:'ca', dir:-1, page:1, pageSize:60, cache:null},
+  xpSort: {key:'monthly', dir:-1},
+  valSort: {key:'val', dir:-1},
+  posState: {pos:-1, min:15, sort:'best'},
+  calcBuilt: false, allBuilt: false, xpBuilt: false,
+};
+
+const $ = (sel, root=document) => root.querySelector(sel);
+const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
+const esc = (s) => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n) => (n==null ? '—' : Number(n).toLocaleString('zh-CN'));
+const signed = (n) => (n>0?'+':'') + n;
+const pctTxt = (x) => (Math.round(x*1000)/10) + '%';
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+function initials(name){
+  const parts = String(name||'?').trim().split(/\s+/).filter(Boolean);
+  if(!parts.length) return '?';
+  if(parts.length === 1) return parts[0].slice(0,2).toUpperCase();
+  return (parts[0][0] + parts[parts.length-1][0]).toUpperCase();
+}
+function tierClass(t){ return 'tier-' + (t>=0 && t<=5 ? t : 0); }
+// 中文名优先，同时保留英文原名（中文名是逐词翻译，可能有出入）
+function dispName(p){ return p.cn || p.n; }
+function altName(p){ return (p.cn && p.cn !== p.n) ? p.n : ''; }
+function avatarTxt(p){ return p.cn ? p.cn.slice(0,1) : initials(p.n); }
+function nameCell(p, subHtml){
+  const alt = altName(p);
+  const tip = alt ? (dispName(p) + ' / ' + alt) : dispName(p);
+  return '<div class="p-cell"><span class="avatar">'+esc(avatarTxt(p))+'</span><div>'+
+    '<div class="p-name" title="'+esc(tip)+'">'+esc(dispName(p))+'</div>'+
+    (alt ? '<div class="p-alt" title="英文名：'+esc(alt)+'">'+esc(alt)+'</div>' : '')+
+    '<div class="p-sub">'+(subHtml||'')+'</div></div></div>';
+}
+function fmtMoney(n){
+  n = Number(n) || 0;
+  if(n >= 1e9) return '£' + (n/1e9).toFixed(2) + 'B';
+  if(n >= 1e6) return '£' + (n/1e6).toFixed(2) + 'M';
+  if(n >= 1e3) return '£' + Math.round(n/1e3) + 'K';
+  return '£' + n.toLocaleString('zh-CN');
+}
+function fmtWage(n){
+  n = Number(n) || 0;
+  return '£' + n.toLocaleString('zh-CN') + '/周';
+}
+function fmtDate(iso){ return iso || '—'; }
+function daysBetween(a,b){
+  if(!a || !b) return null;
+  const [ay,am,ad] = a.split('-').map(Number);
+  const [by,bm,bd] = b.split('-').map(Number);
+  return Math.round((Date.UTC(by,bm-1,bd) - Date.UTC(ay,am-1,ad)) / 86400000);
+}
+function debounce(fn, ms=160){ let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+/* ---------- 比赛经验：单场与赛季估算 ---------- */
+function xpBand(monthly){
+  if(monthly >= 150) return {idx:6, label:'150+ · 6档', cls:'xp6'};
+  if(monthly >= 125) return {idx:5, label:'125–149 · 5档', cls:'xp5'};
+  if(monthly >= 100) return {idx:4, label:'100–124 · 4档', cls:'xp4'};
+  if(monthly >= 80)  return {idx:3, label:'80–99 · 3档', cls:'xp3'};
+  if(monthly >= 60)  return {idx:2, label:'60–79 · 2档', cls:'xp2'};
+  if(monthly >= 40)  return {idx:1, label:'40–59 · 1档', cls:'xp1'};
+  if(monthly >= 20)  return {idx:0, label:'20–39 · 0档', cls:'xp0'};
+  return {idx:-1, label:'<20 · 无档', cls:'xp0'};
+}
+function freeBandOf(p){
+  if(!(p.a > 0 && p.a <= 18)) return null;
+  if(p.pro >= 15) return {band:4, pts:100, above:125};
+  if(p.pro >= 6)  return {band:3, pts:80, above:100};
+  if(p.a <= 17)   return {band:3, pts:80, above:100};
+  return {band:2, pts:60, above:80};
+}
+function xpEstimate(p, ctx){
+  if(!ctx) return null;
+  const st = p.ss;
+  let out = {apps:0, avgMin:0, steps:0, F:0, r:0, xp:0, monthly:0, band:xpBand(0), lm:null, free:freeBandOf(p)};
+  if(st && st.min > 0){
+    const apps = (st.st||0) + (st.sb||0);
+    if(apps > 0){
+      const avgMin = st.min / apps;
+      const baseSteps = apps * Math.max(1, Math.floor(avgMin/5));
+      const resultRate = ctx.n > 0 ? (ctx.w - ctx.l) / ctx.n : 0;
+      const steps = baseSteps + resultRate * apps + (st.pm || 0);
+      const isNc = !!st.nc;
+      const lvl = isNc ? 1 : (ctx.level || 1);
+      let F = (Math.floor(ctx.avg_ca/10) + lvl + Math.floor((ctx.opp_rep||0)/500))/40 + 0.5;
+      if(!isNc) F = Math.max(F, 1.0);
+      const r = p.a <= 18 ? 1.5 : p.a <= 20 ? 1.35 : p.a <= 22 ? 1.2 : 1.0;
+      const xp = Math.max(0, Math.floor(F * r * steps));
+      const monthly = ctx.months > 0 ? xp / ctx.months : 0;
+      out = {apps, avgMin, steps, F, r, xp, monthly, band:xpBand(monthly), lm:null, free:freeBandOf(p)};
+    }
+  }
+  if(p.lm && p.lm.min > 0){
+    const m = Math.min(90, p.lm.min);
+    let lsteps = Math.max(1, Math.floor(m/5));
+    if(m >= 45){
+      if(p.lm.res === 'W') lsteps += 1;
+      else if(p.lm.res === 'L') lsteps -= 1;
+    }
+    const lF = Math.max(1, (Math.floor(ctx.avg_ca/10) + (p.lm.lvl || ctx.level || 1) + Math.floor((p.lm.orep||0)/500))/40 + 0.5);
+    const r = p.a <= 18 ? 1.5 : p.a <= 20 ? 1.35 : p.a <= 22 ? 1.2 : 1.0;
+    out.lm = {steps:lsteps, F:lF, r, xp:Math.max(0, Math.floor(lF * r * lsteps))};
+  }
+  return out;
+}
+
+/* =====================================================================
+   数据预处理
+   ===================================================================== */
+function prepare(data){
+  const mine = new Set((data.managed||[]).map(m => m.uid));
+  const fac = data.facilities || {};
+  for(const p of data.players){
+    p.mine = mine.has(p.cu);
+    const squadStatusRaw = p.st;  // 服务端字段：合同球队定位枚举名（如 STAR_PLAYER）
+    p.t = (typeof p.t === 'number' && p.t >= 0 && p.t <= 5) ? p.t : -1;
+    p.cap = (p.t >= 1 && p.t <= 5) ? CAP[p.t] : null;
+    p.capCA = (p.cap != null && p.pa > 0) ? Math.floor(p.pa * p.cap + 1e-9) : null;
+    p.ratio = p.pa > 0 ? p.ca / p.pa : 0;
+    if(p.t === 0) p.st = 'unrolled';
+    else if(p.capCA == null) p.st = 'unknown';
+    else if(p.ca > p.capCA) p.st = 'over';
+    else if(p.ca >= p.capCA) p.st = 'capped';
+    else p.st = 'growing';
+    p.gap = p.capCA != null ? p.capCA - p.ca : null;
+    p.chg = (data.changes && data.changes[String(p.u)]) || null;
+    p.fac = (p.cu && fac[String(p.cu)] != null) ? fac[String(p.cu)] : null;
+    p.tf = p.fac != null ? p.fac : 0;
+
+    if(p.pro > 0 && p.amb > 0 && p.det > 0){
+      p.pad = (p.pro + p.amb + p.det) / 3;
+      p.base = p.tf > 0 ? (p.pad - 4 + p.tf / 4 + (p.mor ? (p.mor - 10) / 2 : 0)) : null;
+    } else { p.pad = null; p.base = null; }
+
+    // 属性打分
+    p.gk = !!p.gk || (p.p || '').split('/').includes('GK');
+    if(!p.gk && Array.isArray(p.sa) && p.sa.length === SCORE_ATTRS.length){
+      let total = 0;
+      p.saScores = SCORE_ATTRS.map((a, i) => {
+        const v = clamp(Number(p.sa[i]) || 1, 1, 20);
+        const s = a.lut[v];
+        total += s;
+        return s;
+      });
+      p.sc = total;
+      p.lvl = scoreLevel(total);
+    } else { p.saScores = null; p.sc = null; p.lvl = null; }
+
+    // 身价与合同
+    p.val = Number(p.tv) || 0;
+    p.wage = Number(p.we) || 0;
+    p.end = p.ce || null;
+    p.start = p.cs || null;
+    p.status = squadStatusRaw || null;
+    p.statusCN = p.status ? (SQUAD_STATUS_CN[p.status] || p.status) : '—';
+    p.loan = !!p.loan;
+    p.daysLeft = p.end ? daysBetween(data.game_date, p.end) : null;
+    p.u24 = p.a > 0 && p.a <= 24;
+
+    // 位置熟练度
+    if(Array.isArray(p.posq) && p.posq.length === POSITIONS.length){
+      let bi = 0, bv = -1;
+      p.posq.forEach((v, i) => { if(v > bv){ bv = v; bi = i; } });
+      p.bestPosIndex = bi; p.bestPosRating = bv; p.bestPos = POSITIONS[bi];
+    } else {
+      p.posq = null; p.bestPosIndex = -1; p.bestPosRating = 0; p.bestPos = null;
+    }
+
+    // 比赛经验估算（仅本队有 ss 数据）
+    p.xpEst = p.mine ? xpEstimate(p, data.xp_ctx) : null;
+  }
+}
+
+/* =====================================================================
+   通用渲染
+   ===================================================================== */
+function tierPill(p){
+  if(p.t === 0) return '<span class="tier-pill tier-0" title="尚未掷骰">未定档</span>';
+  if(p.t < 0) return '<span class="tier-pill tier-0">未知</span>';
+  return '<span class="tier-pill tier-'+p.t+'" title="CA 上限 = PA 的 '+TIER_PCT_TXT[p.t]+'">'+p.t+'档 · '+TIER_PCT_TXT[p.t]+'</span>';
+}
+function statusCell(p){
+  let sub = '';
+  if(p.st === 'growing') sub = '<span class="st-sub">距上限 '+p.gap+' 点</span>';
+  else if(p.st === 'over') sub = '<span class="st-sub">+'+(p.ca - p.capCA)+'，已得 CA 保留</span>';
+  else if(p.st === 'unrolled') sub = '<span class="st-sub">尚未掷骰</span>';
+  return '<div class="st-cell"><span class="st st-'+p.st+'">'+ST_LABEL[p.st]+'</span>'+sub+'</div>';
+}
+function changeCell(p){
+  if(!p.chg) return '<span class="muted">—</span>';
+  const up = p.chg.tt > p.chg.ft;
+  return '<span class="chg '+(up?'chg-up':'chg-down')+'" title="与上次读取相比">'+
+    (TIER_NAME[p.chg.ft]||p.chg.ft) + ' → ' + (TIER_NAME[p.chg.tt]||p.chg.tt) + (up?' ↑':' ↓') + '</span>';
+}
+function miniBar(p){
+  if(p.capCA == null || p.pa <= 0) return '<span class="muted">—</span>';
+  const w = clamp(p.ca / p.pa * 100, 0, 100);
+  const capPos = clamp(p.cap * 100, 0, 100);
+  return '<div class="mini-bar"><div class="mini-track" title="填充 = CA，竖线 = 当前档位上限（占 PA 比例）">'+
+    '<i style="width:'+w.toFixed(1)+'%"></i><b style="left:'+capPos+'%"></b></div>'+
+    '<span class="mini-txt">'+p.ca+' / '+p.capCA+'</span></div>';
+}
+function scoreCell(p){
+  if(p.gk) return '<span class="muted" title="权重表规则：门将不打分">门将 —</span>';
+  if(p.sc == null) return '<span class="muted">—</span>';
+  return '<div class="sc-cell" title="'+esc(p.lvl.full)+'"><b>'+p.sc.toFixed(1)+'</b><span class="sc-lvl">'+esc(p.lvl.short)+'</span></div>';
+}
+function valueCell(p){
+  if(!p.val) return '<span class="muted">—</span>';
+  return '<div class="v-cell" title="周薪 '+esc(fmtWage(p.wage))+'"><b>'+esc(fmtMoney(p.val))+'</b><span class="v-sub">'+esc(fmtWage(p.wage))+'</span></div>';
+}
+function contractCell(p){
+  if(p.daysLeft == null) return '<span class="muted">—</span>';
+  let txt, cls = '';
+  if(p.daysLeft < 0) txt = '已到期';
+  else txt = '剩 ' + p.daysLeft + ' 天';
+  if(p.daysLeft >= 0 && p.daysLeft <= 450) cls = ' style="color:#a85c12"';
+  return '<div class="v-cell"><b'+cls+'>'+txt+'</b><span class="v-sub">'+esc(fmtDate(p.end))+'</span></div>';
+}
+function valueTags(p){
+  const tags = [];
+  if(p.daysLeft != null && p.daysLeft < 0) tags.push(['合同已到期','tag-red']);
+  else if(p.daysLeft != null && p.daysLeft <= 450) tags.push(['合同<450天','tag-warn']);
+  if(p.u24) tags.push(['U24 潜力溢价','tag-info']);
+  if(p.loan) tags.push(['租借中','tag-gray']);
+  if(p.val > 0 && p.val < 1000) tags.push(['身价归零线','tag-gray']);
+  if(p.a >= 30) tags.push(['30+ 身价下行','tag-gray']);
+  return tags;
+}
+function tagHtml(t){
+  return '<span class="tag '+t[1]+'">'+esc(t[0])+'</span>';
+}
+function th(label, key, cur, title){
+  const active = cur.key === key;
+  return '<th class="sortable" data-sort="'+key+'"'+(title?' title="'+title+'"':'')+(active?' style="color:var(--ink)"':'')+'>'+label+sortArrow(key, cur)+'</th>';
+}
+function sortArrow(key, cur){
+  if(cur.key !== key) return '';
+  return '<span class="arr">'+(cur.dir < 0 ? '▼' : '▲')+'</span>';
+}
+function sortRows(rows, key, dir){
+  const arr = rows.slice();
+  arr.sort((a,b) => {
+    let va, vb;
+    switch(key){
+      case 'name': return dispName(a).localeCompare(dispName(b), 'zh-Hans-CN') * dir || b.ca - a.ca;
+      case 'club': return (a.c||'').localeCompare(b.c||'', 'zh-Hans-CN') * dir || b.ca - a.ca;
+      case 'age': va = a.a; vb = b.a; break;
+      case 'pa': va = a.pa; vb = b.pa; break;
+      case 'tier': va = a.t; vb = b.t; break;
+      case 'capCA': va = a.capCA == null ? -1 : a.capCA; vb = b.capCA == null ? -1 : b.capCA; break;
+      case 'gap': va = a.gap == null ? -9999 : a.gap; vb = b.gap == null ? -9999 : b.gap; break;
+      case 'score': va = a.sc == null ? -1 : a.sc; vb = b.sc == null ? -1 : b.sc; break;
+      case 'val': va = a.val || 0; vb = b.val || 0; break;
+      case 'wage': va = a.wage || 0; vb = b.wage || 0; break;
+      case 'daysLeft': va = a.daysLeft == null ? 99999 : a.daysLeft; vb = b.daysLeft == null ? 99999 : b.daysLeft; break;
+      case 'apps': va = a.xpEst ? a.xpEst.apps : -1; vb = b.xpEst ? b.xpEst.apps : -1; break;
+      case 'min': va = a.ss ? a.ss.min : -1; vb = b.ss ? b.ss.min : -1; break;
+      case 'rating': va = (a.ss && a.ss.ar) || -1; vb = (b.ss && b.ss.ar) || -1; break;
+      case 'xp': va = a.xpEst ? a.xpEst.xp : -1; vb = b.xpEst ? b.xpEst.xp : -1; break;
+      case 'monthly': va = a.xpEst ? a.xpEst.monthly : -1; vb = b.xpEst ? b.xpEst.monthly : -1; break;
+      case 'lastXp': va = (a.xpEst && a.xpEst.lm) ? a.xpEst.lm.xp : -1; vb = (b.xpEst && b.xpEst.lm) ? b.xpEst.lm.xp : -1; break;
+      case 'ca': default: va = a.ca; vb = b.ca;
+    }
+    if(va === vb) return b.ca - a.ca;
+    return (va < vb ? -1 : 1) * dir;
+  });
+  return arr;
+}
+function statCard(lab, val, unit, sub, extra){
+  return '<div class="panel stat'+(extra||'')+'"><div class="lab">'+lab+'</div><div class="val">'+val+(unit?'<small>'+unit+'</small>':'')+'</div><div class="sub'+(extra===' wrap'?' wrap':'')+'">'+sub+'</div></div>';
+}
+
+/* =====================================================================
+   加载 / 导航
+   ===================================================================== */
+function showLoading(show, title, step){
+  const el = $('#loading');
+  el.classList.toggle('hidden', !show);
+  if(title) $('#loadTitle').textContent = title;
+  if(step) $('#loadStep').textContent = step;
+  if(show){ $('#loadCancel').style.display = 'none'; }
+}
+let loadTimer = null;
+function startPolling(){
+  const t0 = Date.now();
+  const tick = async () => {
+    try{
+      const st = await fetch('/api/status').then(r => r.json());
+      const el = ((Date.now() - t0) / 1000).toFixed(0);
+      $('#loadStep').textContent = (st.progress || '正在解析存档…');
+      $('#loadElapsed').textContent = '已用 ' + el + ' 秒 · 首次读取约 30–60 秒，请稍候';
+    }catch(e){ /* ignore */ }
+  };
+  tick();
+  loadTimer = setInterval(tick, 900);
+}
+function stopPolling(){ if(loadTimer){ clearInterval(loadTimer); loadTimer = null; } }
+
+async function loadData(saveName, force){
+  showLoading(true, force ? '正在重新读取最新存档' : '正在读取存档', '准备中…');
+  $('#refreshBtn').disabled = true;
+  startPolling();
+  try{
+    const qs = new URLSearchParams();
+    if(saveName) qs.set('save', saveName);
+    if(force) qs.set('refresh', '1');
+    const res = await fetch('/api/data?' + qs.toString());
+    const json = await res.json();
+    if(!res.ok || json.error) throw new Error(json.error || ('HTTP ' + res.status));
+    stopPolling();
+    S.data = json;
+    S.saveName = json.save;
+    S.squadSort = {key:'ca', dir:-1};
+    S.xpSort = {key:'monthly', dir:-1};
+    S.valSort = {key:'val', dir:-1};
+    S.posState = {pos:-1, min:15, sort:'best'};
+    S.all = {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, sort:'ca', dir:-1, page:1, pageSize:60, cache:null};
+    S.allBuilt = false; S.calcBuilt = false;
+    try{ localStorage.setItem('fm27tv.save', json.save); }catch(e){}
+    prepare(S.data);
+    renderAllViews();
+    afterRenderRoute();
+    showLoading(false);
+    const chg = Object.keys(S.data.changes || {}).length;
+    if(force){
+      toast('读取完成：' + S.data.player_count + ' 名球员' + (S.data.prev_at ? '，档位变化 ' + chg + ' 人' + (S.data.new_players ? '，新增 ' + S.data.new_players + ' 人' : '') : '（已建立基准快照，下次刷新可对比变化）'));
+    }
+  }catch(err){
+    stopPolling();
+    $('#loadTitle').textContent = '读取失败';
+    $('#loadStep').textContent = String(err.message || err);
+    $('#loadElapsed').textContent = '请确认游戏存档没有被锁定，或稍后再点“读取最新存档”。';
+    $('#loadCancel').style.display = 'inline-flex';
+    console.error(err);
+  }finally{
+    $('#refreshBtn').disabled = false;
+  }
+}
+function toast(msg){
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), 3600);
+}
+
+function switchPage(page){
+  if(!PAGES[page]) page = 'overview';
+  S.page = page;
+  $$('#nav .nav-btn').forEach(b => b.classList.toggle('on', b.dataset.page === page));
+  $$('.content .page').forEach(sec => sec.classList.toggle('hidden', sec.id !== 'page-' + page));
+  $('#pageTitle').textContent = PAGES[page].title;
+  $('#pageSub').textContent = PAGES[page].sub;
+  window.scrollTo({top:0, behavior:'instant'});
+}
+function afterRenderRoute(){
+  const qs = new URLSearchParams(location.search);
+  let page = qs.get('page') || qs.get('tab') || 'overview';
+  if(page === 'squad' || page === 'all' || page === 'calc' || page === 'about' || page === 'xp' || page === 'value' || page === 'pos' || page === 'overview') switchPage(page);
+  else switchPage('overview');
+  const m = location.hash.match(/p=(\d+)/);
+  if(m) setTimeout(() => openDrawer(Number(m[1])), 60);
+}
+
+function renderMeta(){
+  const d = S.data;
+  const mine = d.managed && d.managed.length ? d.managed.map(m => m.name).join('、') : '未识别';
+  const facTxt = d.training_facilities != null ? d.training_facilities + ' / 20' : '—';
+  const gen = (d.generated_at || '').replace('T', ' ').slice(0, 19);
+  $('#metaLine').innerHTML =
+    '<span>存档 <b>'+esc(d.save)+'</b></span>'+
+    '<span>游戏日期 <b>'+esc(d.game_date)+'</b></span>'+
+    '<span>版本 <b>'+esc(d.build)+'</b></span>'+
+    '<span>执教 <b>'+esc(mine)+'</b></span>'+
+    '<span>训练设施 <b>'+esc(facTxt)+'</b></span>'+
+    '<span>读取于 <b>'+esc(gen)+'</b>（'+d.parse_seconds+'s）</span>';
+  const sq = d.players.filter(p => p.mine);
+  $('#navSquadCnt').textContent = sq.length;
+}
+
+function renderAllViews(){
+  renderMeta();
+  renderOverview();
+  renderSquad();
+  renderAllShell();
+  renderXp();
+  renderValue();
+  renderPos();
+  renderCalc();
+  renderAbout();
+}
+
+/* =====================================================================
+   页面 1：总览
+   ===================================================================== */
+function renderOverview(){
+  const el = $('#page-overview');
+  const d = S.data;
+  const sq = d.players.filter(p => p.mine);
+  if(!sq.length){
+    el.innerHTML = '<div class="panel empty">未在该存档中识别到执教俱乐部。可在“全库球员”中搜索浏览所有球员。</div>';
+    return;
+  }
+  const total = sq.length;
+  const scored = sq.filter(p => p.sc != null);
+  const avgScore = scored.length ? scored.reduce((a,p) => a + p.sc, 0) / scored.length : null;
+  const totalVal = sq.reduce((a,p) => a + (p.val || 0), 0);
+  const totalWage = sq.reduce((a,p) => a + (p.wage || 0), 0);
+  const capped = sq.filter(p => p.st === 'capped' || p.st === 'over').length;
+  const known = sq.filter(p => p.t >= 1 && p.t <= 5).length;
+  const expiring = sq.filter(p => p.daysLeft != null && p.daysLeft >= 0 && p.daysLeft <= 450 && !p.loan).length;
+  const avgAge = total ? sq.reduce((a,p) => a + (p.a > 0 ? p.a : 0), 0) / total : 0;
+  const gkCount = sq.filter(p => p.gk).length;
+
+  const cnt = [0,0,0,0,0,0];
+  sq.forEach(p => { if(p.t >= 0 && p.t <= 5) cnt[p.t]++; });
+  const segs = [1,2,3,4,5].filter(t => cnt[t] > 0).map(t =>
+    '<i class="'+tierClass(t)+'" style="width:'+(cnt[t]/total*100).toFixed(2)+'%;background:var(--tc)" title="'+t+'档 '+TIER_PCT_TXT[t]+'：'+cnt[t]+' 人"></i>'
+  ).join('');
+  const legend = [1,2,3,4,5].map(t =>
+    '<span class="'+tierClass(t)+'"><i class="dot" style="background:var(--tc)"></i>'+t+'档 '+TIER_PCT_TXT[t]+' <b>'+cnt[t]+'</b> 人</span>'
+  ).join('') + (cnt[0] ? '<span class="tier-0"><i class="dot" style="background:var(--tc)"></i>未定档 <b>'+cnt[0]+'</b> 人</span>' : '');
+
+  // 提醒
+  const alerts = [];
+  for(const p of sq){
+    if(p.daysLeft != null && p.daysLeft >= 0 && p.daysLeft <= 450 && !p.loan){
+      const urgent = p.daysLeft <= 180;
+      alerts.push({p, kind:'contract', w: urgent ? 0 : 1, days:p.daysLeft, tone: urgent ? 'red' : 'warn', title:(urgent ? '合同即将到期：' : '合同进入贬值区：') + dispName(p),
+        desc:'剩 ' + p.daysLeft + ' 天（<450 天身价逐日递减）· ' + p.statusCN + ' · ' + fmtWage(p.wage)});
+    }
+    if(p.st === 'capped' && p.capCA != null && p.capCA < p.pa && p.a > 0 && p.a <= 27){
+      alerts.push({p, kind:'capped', w:2, tone:'warn', title:'卡在档位上不去：' + dispName(p),
+        desc:'CA ' + p.ca + ' / 档位上限 ' + p.capCA + '（' + p.t + '档）· PA ' + p.pa + ' 还有 ' + (p.pa - p.ca) + ' 点空间，可考虑续约/换环境重掷'});
+    }
+    if((p.pro > 0 && p.pro <= 3) || (p.amb > 0 && p.amb <= 3)){
+      alerts.push({p, kind:'brake', w:4, tone:'red', title:'低职业 / 雄心刹车：' + dispName(p), desc:'职业素养 ' + p.pro + ' · 雄心 ' + p.amb + '（≤3 时 CA 会被额外压在 PA 的 60–90%）'});
+    }
+    if(p.fac != null && p.fac >= 17 && p.pro >= 10){
+      const elite = p.pro >= 15 && p.pa >= 180;
+      const monthly = elite ? 100 : Math.max(0, (p.pro - 9) / 120 * 100);
+      alerts.push({p, kind:'break', w:3, tone:'info', title:'设施 17+ 突破机会：' + dispName(p), desc: elite ? '职业 15+ 且 PA 180+，每月必定突破上限' : '职业 ' + p.pro + ' → 每月约 ' + monthly.toFixed(1) + '% 概率获得一次临时突破'});
+    }
+  }
+  const contractAlerts = alerts.filter(a => a.kind === 'contract').sort((a,b) => a.days - b.days);
+  const otherAlerts = alerts.filter(a => a.kind !== 'contract').sort((a,b) => a.w - b.w);
+  const shownAlerts = contractAlerts.slice(0, 3).concat(otherAlerts).slice(0, 7);
+  const alertsHtml = shownAlerts.length ? shownAlerts.map(a =>
+    '<div class="alert tone-'+a.tone+'" data-uid="'+a.p.u+'"><span class="adot"></span><div><div class="atitle">'+esc(a.title)+'</div><div class="adesc">'+esc(a.desc)+'</div></div></div>'
+  ).join('') : '<div class="empty" style="padding:26px 10px">暂无需要优先处理的提醒。</div>';
+
+  const topVal = sq.filter(p => p.val > 0).sort((a,b) => b.val - a.val).slice(0, 5);
+  const topScore = scored.slice().sort((a,b) => b.sc - a.sc).slice(0, 5);
+  const chgCount = sq.filter(p => p.chg).length;
+
+  el.innerHTML =
+  '<div class="stats">'+
+    statCard('阵容人数', total, '', '平均年龄 ' + avgAge.toFixed(1) + ' 岁 · 门将 ' + gkCount + ' 人')+
+    statCard('平均属性分', avgScore != null ? avgScore.toFixed(1) : '—', avgScore != null ? '/ 374.5' : '', topScore.length ? '最高 ' + topScore[0].sc.toFixed(1) + ' · ' + esc(topScore[0].n) : '门将不计分')+
+    statCard('阵容总身价', esc(fmtMoney(totalVal)), '', topVal.length ? '最高 ' + esc(fmtMoney(topVal[0].val)) + ' · ' + esc(dispName(topVal[0])) : '—')+
+    statCard('周薪总额', esc(fmtMoney(totalWage)), '', '平均 ' + esc(fmtMoney(total ? totalWage/total : 0)) + '/周 · 共 ' + total + ' 人')+
+    statCard('已达 / 高于档位上限', capped, '', '占已定档 ' + (known ? Math.round(capped/known*100) : 0) + '% · 全队 ' + total + ' 人')+
+    statCard('合同 ≤450 天', expiring, '', expiring ? '进入贬值区 · ' + sq.filter(p => p.daysLeft != null && p.daysLeft >= 0 && p.daysLeft <= 180 && !p.loan).length + ' 人 ≤180 天' : '暂无短期合同')+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="panel pad">'+
+    '<div class="sec-title"><h2>阵容档位分布</h2><span class="hint">档位越高，CA 能触及的 PA 百分比越高；0 = 尚未掷骰</span>'+(chgCount?'<span class="right" style="color:var(--accent);font-weight:600">较上次读取：'+chgCount+' 人档位变化</span>':'')+'</div>'+
+    '<div class="dist">'+segs+'</div>'+
+    '<div class="legend">'+legend+'</div>'+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="ov-grid">'+
+    '<div class="panel pad">'+
+      '<div class="sec-title"><h2>优先关注</h2><span class="hint">合同、卡档位、刹车与突破机会</span>'+(alerts.length?'<span class="right">共 '+alerts.length+' 条 · 显示前 '+shownAlerts.length+' 条</span>':'')+'</div>'+
+      alertsHtml+
+    '</div>'+
+    '<div style="display:flex;flex-direction:column;gap:12px;min-width:0">'+
+      '<div class="panel pad">'+
+        '<div class="sec-title"><h2>身价 Top 5</h2><span class="hint">按存档身价</span></div>'+
+        '<div class="mini-list">'+ topVal.map((p,i) =>
+          '<div class="mini-row" data-uid="'+p.u+'"><span class="rk">'+(i+1)+'</span><span class="nm" title="'+esc(altName(p)||p.n)+'">'+esc(dispName(p))+'</span><span class="meta2">'+(p.a>0?p.a+'岁':'')+' · CA '+p.ca+'</span><span class="val">'+esc(fmtMoney(p.val))+'</span></div>'
+        ).join('') +'</div>'+
+      '</div>'+
+      '<div class="panel pad">'+
+        '<div class="sec-title"><h2>属性分 Top 5</h2><span class="hint">权重表 v20261225 · 满分 374.5</span></div>'+
+        '<div class="mini-list">'+ topScore.map((p,i) =>
+          '<div class="mini-row" data-uid="'+p.u+'"><span class="rk">'+(i+1)+'</span><span class="nm" title="'+esc(altName(p)||p.n)+'">'+esc(dispName(p))+'</span><span class="meta2">'+esc(p.lvl.short)+'</span><span class="val">'+p.sc.toFixed(1)+'</span></div>'
+        ).join('') +'</div>'+
+      '</div>'+
+    '</div>'+
+  '</div>'+
+  '<p class="hint">总计显示的是估算/存档原始值：身价为存档当前值，属性分按权重表，比赛经验见“比赛经验”页。点击球员行可查看详情。</p>';
+
+  $$('#page-overview [data-uid]').forEach(r => r.addEventListener('click', () => openDrawer(Number(r.dataset.uid))));
+}
+
+/* =====================================================================
+   页面 2：我的球队
+   ===================================================================== */
+function renderSquad(){
+  const d = S.data;
+  const sq = d.players.filter(p => p.mine);
+  const view = $('#page-squad');
+  if(!sq.length){
+    view.innerHTML = '<div class="panel empty">未在该存档中识别到执教俱乐部。</div>';
+    return;
+  }
+  const cnt = [0,0,0,0,0,0];
+  sq.forEach(p => { if(p.t >= 0 && p.t <= 5) cnt[p.t]++; });
+  const total = sq.length;
+  const segs = [1,2,3,4,5].filter(t => cnt[t] > 0).map(t =>
+    '<i class="'+tierClass(t)+'" style="width:'+(cnt[t]/total*100).toFixed(2)+'%;background:var(--tc)" title="'+t+'档 '+TIER_PCT_TXT[t]+'：'+cnt[t]+' 人"></i>'
+  ).join('');
+  const legend = [1,2,3,4,5].map(t =>
+    '<span class="'+tierClass(t)+'"><i class="dot" style="background:var(--tc)"></i>'+t+'档 '+TIER_PCT_TXT[t]+' <b>'+cnt[t]+'</b> 人</span>'
+  ).join('') + (cnt[0] ? '<span class="tier-0"><i class="dot" style="background:var(--tc)"></i>未定档 <b>'+cnt[0]+'</b> 人</span>' : '');
+  const chgCount = sq.filter(p => p.chg).length;
+  const sorted = sortRows(sq, S.squadSort.key, S.squadSort.dir);
+
+  view.innerHTML =
+  '<div class="panel pad">'+
+    '<div class="sec-title"><h2>阵容档位分布</h2><span class="hint">'+total+' 人 · 与上次读取对比</span>'+(chgCount?'<span class="right" style="color:var(--accent);font-weight:600">'+chgCount+' 人档位变化</span>':'')+'</div>'+
+    '<div class="dist">'+segs+'</div>'+
+    '<div class="legend">'+legend+'</div>'+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="panel">'+
+    '<div class="table-wrap"><table class="grid" id="squadTable">'+
+      '<thead><tr>'+
+        th('球员', 'name', S.squadSort)+
+        th('CA / PA', 'ca', S.squadSort)+
+        th('属性分', 'score', S.squadSort)+
+        th('隐藏档位', 'tier', S.squadSort)+
+        th('档位上限 CA', 'capCA', S.squadSort)+
+        '<th title="填充 = CA 占 PA；竖线 = 档位上限">CA / 档位上限</th>'+
+        th('状态', 'gap', S.squadSort)+
+        th('身价 / 周薪', 'val', S.squadSort)+
+        th('合同剩余', 'daysLeft', S.squadSort)+
+        '<th>变化</th>'+
+      '</tr></thead>'+
+      '<tbody>'+ sorted.map(squadRow).join('') +'</tbody>'+
+    '</table></div>'+
+  '</div>'+
+  '<p class="hint">球员默认显示中文名（由游戏语言库逐词翻译，下方小字为英文原名）。点击任意一行查看详情。档位上限 CA = PA × 档位百分比（向下取整）；“高于现档上限”表示球员曾在更高档位拿到过 CA，重掷到低档后已获 CA 不回落。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。身价为存档当前值；合同剩余 ≤450 天进入贬值区。</p>';
+
+  $$('#squadTable th.sortable').forEach(th => th.addEventListener('click', () => {
+    const k = th.dataset.sort;
+    if(S.squadSort.key === k) S.squadSort.dir *= -1;
+    else S.squadSort = {key:k, dir:(k === 'name' ? 1 : -1)};
+    renderSquad();
+  }));
+  $$('#squadTable tbody tr').forEach(tr => tr.addEventListener('click', () => openDrawer(Number(tr.dataset.uid))));
+}
+function squadRow(p){
+  const sub = (p.p || '—') + ' · ' + (p.a > 0 ? p.a + ' 岁' : '年龄未知') + (p.loan ? ' · 租借' : '');
+  return '<tr class="clickable '+tierClass(p.t)+'" data-uid="'+p.u+'">'+
+    '<td>'+nameCell(p, esc(sub))+'</td>'+
+    '<td><span class="num">'+p.ca+'</span><span class="muted"> / '+(p.pa > 0 ? p.pa : '—')+'</span></td>'+
+    '<td>'+scoreCell(p)+'</td>'+
+    '<td>'+tierPill(p)+'</td>'+
+    '<td class="num">'+(p.capCA != null ? p.capCA : '—')+'</td>'+
+    '<td>'+miniBar(p)+'</td>'+
+    '<td>'+statusCell(p)+'</td>'+
+    '<td>'+valueCell(p)+'</td>'+
+    '<td>'+contractCell(p)+'</td>'+
+    '<td>'+changeCell(p)+'</td>'+
+  '</tr>';
+}
+
+/* =====================================================================
+   页面 3：全库球员
+   ===================================================================== */
+function renderAllShell(){
+  const view = $('#page-all');
+  const tierChips = [['all','全部'],['1','1档 70%'],['2','2档 75%'],['3','3档 85%'],['4','4档 95%'],['5','5档 100%'],['0','未定档']].map(([v,l]) =>
+    '<button class="chip'+(v==='all'?' on':'')+(v>='1'&&v<='5'?' '+tierClass(Number(v)):'')+'" data-tier="'+v+'">'+l+'</button>'
+  ).join('');
+
+  view.innerHTML =
+  '<div class="panel">'+
+    '<div class="toolbar">'+
+      '<div class="toolbar-row">'+
+        '<div class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#475467" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>'+
+        '<input id="allSearch" type="text" placeholder="搜索球员或俱乐部（中英文）…" autocomplete="off"></div>'+
+        '<div class="chips" id="tierChips">'+tierChips+'</div>'+
+      '</div>'+
+      '<div class="toolbar-row">'+
+        '<div class="field-inline">状态 <select id="allStatus">'+
+          '<option value="all">全部状态</option>'+
+          '<option value="capped">已到 / 高于档位上限</option>'+
+          '<option value="growing">仍在成长</option>'+
+          '<option value="unrolled">未定档</option>'+
+        '</select></div>'+
+        '<div class="field-inline">年龄 <input id="allAgeMin" type="number" min="10" max="50" placeholder="最小"> – <input id="allAgeMax" type="number" min="10" max="50" placeholder="最大"></div>'+
+        '<div class="field-inline">PA ≥ <input id="allPaMin" type="number" min="1" max="200" placeholder="如 140"></div>'+
+        '<div class="field-inline">属性分 ≥ <input id="allScoreMin" type="number" min="0" max="374.5" step="1" placeholder="如 300"></div>'+
+        '<div class="field-inline">身价 ≥ <select id="allValMin">'+
+          '<option value="">不限</option><option value="1000000">£1M</option><option value="5000000">£5M</option><option value="10000000">£10M</option><option value="30000000">£30M</option></select></div>'+
+        '<button class="btn small" id="allReset">重置筛选</button>'+
+        '<div class="spacer" style="flex:1"></div>'+
+        '<button class="btn small" id="allExport" title="导出当前筛选结果（全部页）为 CSV">导出 CSV</button>'+
+      '</div>'+
+    '</div>'+
+    '<div class="subbar">'+
+      '<div id="allCount"></div>'+
+      '<div class="spacer" style="flex:1"></div>'+
+      '<div class="pager"><button class="btn small" id="pgPrev">‹ 上一页</button><span id="pgInfo"></span><button class="btn small" id="pgNext">下一页 ›</button></div>'+
+    '</div>'+
+    '<div class="table-wrap" id="allTableWrap"></div>'+
+  '</div>'+
+  '<p class="hint">全库共 '+fmt(S.data.player_count)+' 名球员。默认显示中文名（游戏语言库逐词翻译）并保留英文原名，搜索支持中英文。档位来自存档中每位球员的隐藏字节；CA/PA/属性/身价由 fmsave 解码。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。点击任意一行查看详情。</p>';
+
+  $('#allSearch').addEventListener('input', debounce(e => { S.all.q = e.target.value; S.all.page = 1; renderAllTable(); }));
+  $('#allStatus').addEventListener('change', e => { S.all.status = e.target.value; S.all.page = 1; renderAllTable(); });
+  $('#allAgeMin').addEventListener('input', debounce(e => { S.all.ageMin = numOrNull(e.target.value); S.all.page = 1; renderAllTable(); }));
+  $('#allAgeMax').addEventListener('input', debounce(e => { S.all.ageMax = numOrNull(e.target.value); S.all.page = 1; renderAllTable(); }));
+  $('#allPaMin').addEventListener('input', debounce(e => { S.all.paMin = numOrNull(e.target.value); S.all.page = 1; renderAllTable(); }));
+  $('#allScoreMin').addEventListener('input', debounce(e => { S.all.scoreMin = numOrNull(e.target.value); S.all.page = 1; renderAllTable(); }));
+  $('#allValMin').addEventListener('change', e => { S.all.valMin = numOrNull(e.target.value); S.all.page = 1; renderAllTable(); });
+  $('#tierChips').addEventListener('click', e => {
+    const btn = e.target.closest('.chip'); if(!btn) return;
+    const v = btn.dataset.tier;
+    if(v === 'all'){ S.all.tiers.clear(); }
+    else { const n = Number(v); if(S.all.tiers.has(n)) S.all.tiers.delete(n); else S.all.tiers.add(n); }
+    $$('#tierChips .chip').forEach(c => {
+      const cv = c.dataset.tier;
+      c.classList.toggle('on', cv === 'all' ? S.all.tiers.size === 0 : S.all.tiers.has(Number(cv)));
+    });
+    S.all.page = 1; renderAllTable();
+  });
+  $('#allReset').addEventListener('click', () => {
+    S.all = {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, valMin:null, sort:S.all.sort, dir:S.all.dir, page:1, pageSize:60, cache:null};
+    $('#allSearch').value=''; $('#allStatus').value='all'; $('#allAgeMin').value=''; $('#allAgeMax').value=''; $('#allPaMin').value=''; $('#allScoreMin').value=''; $('#allValMin').value='';
+    $$('#tierChips .chip').forEach(c => c.classList.toggle('on', c.dataset.tier === 'all'));
+    renderAllTable();
+  });
+  $('#pgPrev').addEventListener('click', () => { if(S.all.page > 1){ S.all.page--; renderAllTable(); } });
+  $('#pgNext').addEventListener('click', () => { const total = S.all.cache ? S.all.cache.length : 0; const pages = Math.max(1, Math.ceil(total / S.all.pageSize)); if(S.all.page < pages){ S.all.page++; renderAllTable(); } });
+  $('#allExport').addEventListener('click', exportAllCsv);
+  renderAllTable();
+}
+function numOrNull(v){ const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; }
+
+function filterAll(){
+  const f = S.all;
+  const q = (f.q || '').trim().toLowerCase();
+  const tiers = f.tiers && f.tiers.size ? f.tiers : null;
+  const out = [];
+  for(const p of S.data.players){
+    if(q && !(p.n.toLowerCase().includes(q) || (p.cn && p.cn.includes(q)) || (p.c||'').toLowerCase().includes(q))) continue;
+    if(tiers && !tiers.has(p.t)) continue;
+    if(f.status === 'capped' && !(p.st === 'capped' || p.st === 'over')) continue;
+    if(f.status === 'growing' && p.st !== 'growing') continue;
+    if(f.status === 'unrolled' && p.st !== 'unrolled') continue;
+    if(f.ageMin != null && p.a < f.ageMin) continue;
+    if(f.ageMax != null && p.a > f.ageMax) continue;
+    if(f.paMin != null && p.pa < f.paMin) continue;
+    if(f.scoreMin != null && (p.sc == null || p.sc < f.scoreMin)) continue;
+    if(f.valMin != null && (p.val || 0) < f.valMin) continue;
+    out.push(p);
+  }
+  return sortRows(out, f.sort, f.dir);
+}
+
+function renderAllTable(){
+  const rows = filterAll();
+  S.all.cache = rows;
+  const pageSize = S.all.pageSize;
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  if(S.all.page > pages) S.all.page = pages;
+  const start = (S.all.page - 1) * pageSize;
+  const page = rows.slice(start, start + pageSize);
+
+  $('#allCount').innerHTML = '共 <b style="color:var(--ink)">'+fmt(rows.length)+'</b> 人符合条件（全库 '+fmt(S.data.player_count)+' 人）';
+  $('#pgInfo').innerHTML = '第 <b>'+S.all.page+'</b> / '+pages+' 页';
+  $('#pgPrev').disabled = S.all.page <= 1;
+  $('#pgNext').disabled = S.all.page >= pages;
+
+  $('#allTableWrap').innerHTML = '<table class="grid" id="allTable"><thead><tr>'+
+    th('球员', 'name', S.all)+
+    th('俱乐部', 'club', S.all)+
+    th('年龄', 'age', S.all)+
+    th('CA / PA', 'ca', S.all)+
+    th('属性分', 'score', S.all)+
+    th('隐藏档位', 'tier', S.all)+
+    th('档位上限 CA', 'capCA', S.all)+
+    '<th>CA / 档位上限</th>'+
+    th('状态', 'gap', S.all)+
+    th('身价 / 周薪', 'val', S.all)+
+  '</tr></thead><tbody>'+
+    (page.length ? page.map(allRow).join('') : '<tr><td colspan="10"><div class="empty">没有符合条件的球员，试试放宽筛选条件。</div></td></tr>')+
+  '</tbody></table>';
+
+  $$('#allTable th.sortable').forEach(th => th.addEventListener('click', () => {
+    const k = th.dataset.sort;
+    if(S.all.sort === k) S.all.dir *= -1;
+    else { S.all.sort = k; S.all.dir = (k === 'name' || k === 'club') ? 1 : -1; }
+    S.all.page = 1; renderAllTable();
+  }));
+  $$('#allTable tbody tr.clickable').forEach(tr => tr.addEventListener('click', () => openDrawer(Number(tr.dataset.uid))));
+}
+function allRow(p){
+  return '<tr class="clickable '+tierClass(p.t)+'" data-uid="'+p.u+'">'+
+    '<td>'+nameCell(p, esc(p.p||'—')+(p.mine?' · 我的球队':''))+'</td>'+
+    '<td style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(p.c)+'">'+esc(p.c||'—')+(p.gk?' <span class="muted">GK</span>':'')+'</td>'+
+    '<td class="num soft">'+(p.a>0?p.a:'—')+'</td>'+
+    '<td style="white-space:nowrap"><span class="num">'+p.ca+'</span><span class="muted"> / '+(p.pa>0?p.pa:'—')+'</span></td>'+
+    '<td>'+scoreCell(p)+'</td>'+
+    '<td>'+tierPill(p)+'</td>'+
+    '<td class="num">'+(p.capCA!=null?p.capCA:'—')+'</td>'+
+    '<td>'+miniBar(p)+'</td>'+
+    '<td>'+statusCell(p)+'</td>'+
+    '<td>'+valueCell(p)+'</td>'+
+  '</tr>';
+}
+function exportAllCsv(){
+  const rows = S.all.cache || filterAll();
+  const head = ['中文名','英文名','年龄','位置','俱乐部','CA','PA','属性分','强度参考','隐藏档位','档位上限占PA','档位上限CA','CA占PA比例','距档位上限','状态','身价','周薪','合同到期','剩余天数','上次档位变化'];
+  const lines = [head.join(',')];
+  for(const p of rows){
+    let chg = '';
+    if(p.chg) chg = (TIER_NAME[p.chg.ft]||p.chg.ft) + '→' + (TIER_NAME[p.chg.tt]||p.chg.tt);
+    const r = [
+      p.cn||'', p.n, p.a>0?p.a:'', p.p||'', p.c||'', p.ca, p.pa>0?p.pa:'',
+      p.sc!=null ? p.sc.toFixed(1) : '', p.gk ? '门将不打分' : (p.lvl ? p.lvl.full : ''),
+      p.t>=0?p.t:'',
+      p.cap!=null?Math.round(p.cap*100)+'%':'', p.capCA!=null?p.capCA:'',
+      p.pa>0?(p.ratio*100).toFixed(1)+'%':'', p.gap!=null?p.gap:'', ST_LABEL[p.st]||'',
+      p.val || '', p.wage || '', p.end || '', p.daysLeft != null ? p.daysLeft : '', chg
+    ].map(v => {
+      const s = String(v == null ? '' : v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s;
+    });
+    lines.push(r.join(','));
+  }
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (S.data.save || 'fm27').replace(/\.fm$/i,'') + '_全库导出.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('已导出 ' + rows.length + ' 名球员');
+}
+
+/* =====================================================================
+   页面 4：比赛经验
+   ===================================================================== */
+function renderXp(){
+  const el = $('#page-xp');
+  const d = S.data;
+  const sq = d.players.filter(p => p.mine);
+  if(!sq.length){ el.innerHTML = '<div class="panel empty">未识别到执教俱乐部。</div>'; return; }
+  const ctx = d.xp_ctx || {};
+
+  const rows = sortRows(sq, S.xpSort.key, S.xpSort.dir);
+  const withXp = sq.filter(p => p.xpEst && p.xpEst.apps > 0);
+  const ge125 = withXp.filter(p => p.xpEst.monthly >= 125).length;
+  const mid = withXp.filter(p => p.xpEst.monthly >= 80 && p.xpEst.monthly < 125).length;
+  const low = withXp.filter(p => p.xpEst.monthly < 80).length;
+  const noApps = sq.length - withXp.length;
+  const teamAvg = withXp.length ? withXp.reduce((a,p) => a + p.xpEst.monthly, 0) / withXp.length : 0;
+
+  el.innerHTML =
+  '<div class="panel pad">'+
+    '<div class="sec-title"><h2>FM24 比赛经验模型</h2><span class="hint">社区逆向（LightningFlik，2026-12-07；FM24 代码 + 实机验证；FM27 未验证，以下为估算）</span></div>'+
+    '<div class="target-grid">'+
+      '<div class="fact"><b>≈125 分/月</b><span>每月目标；超过 150 分收益极小（≈2 场英超或 6 场友谊赛）</span></div>'+
+      '<div class="fact"><b>每 5 分钟 = 1 步</b><span>上限 90 分钟；胜 +1 / 负 −1 / 全场最佳 +1（需 ≥45 分钟）</span></div>'+
+      '<div class="fact"><b>评分/进球/助攻不计分</b><span>唯一表现加成是当场最佳；年轻球员每分钟最高约 2 倍</span></div>'+
+      '<div class="fact"><b>U18 免费档</b><span>不踢也有最低 band（职业 15+ ≈100 分等价，6–14 ≈80 分）</span></div>'+
+    '</div>'+
+    '<p class="hint">本队估算参数：赛事级别 <b>'+esc(ctx.level||'—')+'</b>（按联赛平均声望 '+esc(ctx.level_avg_rep||'—')+' 估算）· 平均 CA <b>'+esc(ctx.avg_ca||'—')+'</b> · 对手平均声望 <b>'+esc(ctx.opp_rep||'—')+'</b> · 联赛战绩 <b>'+(ctx.w||0)+'胜 '+(ctx.d||0)+'平 '+(ctx.l||0)+'负</b> · 赛季已过 <b>'+esc(ctx.months||'—')+'</b> 个月。r 按年龄保守取 1.0–1.5；F 与逐场分布为估算值，非游戏内部数值。</p>'+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="stats four">'+
+    statCard('月均 XP ≥125', ge125, '', '达到目标线 · 占出场球员 '+(withXp.length?Math.round(ge125/withXp.length*100):0)+'%')+
+    statCard('月均 XP 80–124', mid, '', '接近目标 · 可再增加 1 场首发')+
+    statCard('月均 XP <80', low, '', '效率偏低'+(noApps?' · 另有 '+noApps+' 人 0 出场':'')+
+      '')+
+    statCard('全队月均 XP', teamAvg.toFixed(0), '', '目标 125 · 全队平均（估算）')+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="panel">'+
+    '<div class="table-wrap"><table class="grid" id="xpTable">'+
+      '<thead><tr>'+
+        th('球员', 'name', S.xpSort)+
+        th('出场', 'apps', S.xpSort)+
+        th('分钟', 'min', S.xpSort)+
+        th('评分', 'rating', S.xpSort)+
+        th('赛季 XP（估算）', 'xp', S.xpSort)+
+        th('月均 XP', 'monthly', S.xpSort)+
+        '<th>对 125 目标</th>'+
+        th('上一场', 'lastXp', S.xpSort)+
+      '</tr></thead><tbody>'+ rows.map(xpRow).join('') +'</tbody>'+
+    '</table></div>'+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="xp-grid">'+
+    '<div class="panel pad">'+
+      '<div class="sec-title"><h2>单场经验计算器</h2><span class="hint">按 FM24 源码公式逐项计算</span></div>'+
+      '<div class="xf-row"><label for="xf_min">出场分钟</label><input id="xf_min" type="range" min="0" max="120" step="1" value="90"><span class="fv" id="fv_min">90</span></div>'+
+      '<div class="xf-row"><label for="xf_res">比赛结果</label><select id="xf_res"><option value="W">胜（+1 步，需 ≥45 分钟）</option><option value="D">平（0）</option><option value="L">负（−1 步，需 ≥45 分钟）</option></select></div>'+
+      '<div class="xf-row"><label for="xf_level">比赛级别 level</label><input id="xf_level" type="range" min="1" max="20" step="1" value="13"><span class="fv" id="fv_level">13</span></div>'+
+      '<div class="xf-row"><label for="xf_opp">对手声望 oppRep</label><input id="xf_opp" type="range" min="0" max="10000" step="100" value="5000"><span class="fv" id="fv_opp">5000</span></div>'+
+      '<div class="xf-row"><label for="xf_avgca">比赛平均 CA</label><input id="xf_avgca" type="range" min="30" max="200" step="1" value="120"><span class="fv" id="fv_avgca">120</span></div>'+
+      '<div class="xf-row"><label for="xf_pl">playedLevel</label><input id="xf_pl" type="range" min="0" max="20" step="1" value="0"><span class="fv" id="fv_pl">0</span></div>'+
+      '<div class="xf-row"><label for="xf_apps">appsAtLevel</label><input id="xf_apps" type="range" min="0" max="120" step="1" value="0"><span class="fv" id="fv_apps">0</span></div>'+
+      '<div class="xf-check">'+
+        '<label><input type="checkbox" id="xf_potm"> 全场最佳（+1 步）</label>'+
+        '<label><input type="checkbox" id="xf_comp" checked> 竞争性比赛（F/r 有下限）</label>'+
+      '</div>'+
+      '<p class="hint">level = 赛事声望（0–200）÷10 向下取整，最低 1；友谊赛按 1 计。playedLevel = 已完成赛季里达到 11 场联赛（首发 + 替补×86/256≈÷3）的最高联赛级别；appsAtLevel 为该级别累计出场数（新级别奖励随出场递减，60 后无）。</p>'+
+    '</div>'+
+    '<div class="panel pad" id="xfOut"></div>'+
+  '</div>'+
+  '<p class="hint">说明：赛季 XP 用“整体赛季统计（overall）”的出场数、分钟、POTM 与球队联赛战绩/平均对手声望近似折算；没有 overall 的年轻球员回退到青年/非竞争赛事统计（标有“青年/非竞争赛事”，F 按 level 1 估算）。上一场来自存档中每位球员最近一场记录（分钟、赛果、对手声望）。FM27 的实际逐场分布、playedLevel 与免费档规则可能不同，本页只作成长决策参考。</p>';
+
+  $$('#xpTable th.sortable').forEach(th => th.addEventListener('click', () => {
+    const k = th.dataset.sort;
+    if(S.xpSort.key === k) S.xpSort.dir *= -1;
+    else S.xpSort = {key:k, dir:(k === 'name' ? 1 : -1)};
+    renderXp();
+  }));
+  $$('#xpTable tbody tr').forEach(tr => tr.addEventListener('click', () => openDrawer(Number(tr.dataset.uid))));
+  ['min','res','level','opp','avgca','pl','apps','potm','comp'].forEach(id => {
+    const inp = $('#xf_' + id);
+    if(inp) inp.addEventListener('input', updateXpCalc);
+  });
+  updateXpCalc();
+}
+function xpRow(p){
+  const e = p.xpEst;
+  const ss = p.ss;
+  let appsTxt = '<span class="muted">—</span>', minTxt = '<span class="muted">—</span>', ratingTxt = '<span class="muted">—</span>';
+  if(ss && ss.min > 0){
+    appsTxt = '<div class="v-cell"><b>'+(ss.st + ss.sb)+'</b><span class="v-sub">首 '+ss.st+' / 替 '+ss.sb+'</span></div>';
+    minTxt = '<div class="v-cell"><b>'+fmt(ss.min)+'</b><span class="v-sub">场均 '+(ss.st+ss.sb ? Math.round(ss.min/(ss.st+ss.sb)) : 0)+'′</span></div>';
+    ratingTxt = '<div class="v-cell"><b>'+(ss.ar != null ? ss.ar.toFixed(2) : '—')+'</b><span class="v-sub">POTM '+ss.pm+'</span></div>';
+  }
+  let xpTxt = '<span class="muted">0 出场</span>', monTxt = '<span class="muted">—</span>', gauge = '<span class="muted">—</span>';
+  if(e && e.apps > 0){
+    xpTxt = '<div class="v-cell"><b>'+fmt(e.xp)+'</b><span class="v-sub">'+fmt(Math.round(e.steps))+' 步 · F '+e.F.toFixed(2)+' × r '+e.r.toFixed(2)+'</span></div>';
+    monTxt = '<div class="xp-wrap"><b class="num">'+e.monthly.toFixed(0)+'</b><span class="band-pill '+e.band.cls+'" title="'+e.band.label+'">'+e.band.label.split(' · ')[1]+'</span></div>';
+    const w = Math.min(100, e.monthly / 125 * 100);
+    gauge = '<div class="xp-wrap"><div class="xp-gauge" title="月均 '+e.monthly.toFixed(0)+' / 目标 125（'+Math.round(e.monthly/125*100)+'%）"><i style="width:'+w.toFixed(0)+'%;background:'+xpBarColor(e.monthly)+'"></i></div><span class="mini-txt">'+Math.round(e.monthly/125*100)+'%</span></div>';
+  }
+  let lastTxt = '<span class="muted">—</span>';
+  if(e && e.lm){
+    const resTxt = p.lm.res === 'W' ? '<span class="tag tag-info" style="padding:0 5px">胜</span>' : p.lm.res === 'L' ? '<span class="tag tag-red" style="padding:0 5px">负</span>' : p.lm.res === 'D' ? '<span class="tag tag-gray" style="padding:0 5px">平</span>' : '';
+    lastTxt = '<div class="v-cell"><b>≈'+e.lm.xp+' 分</b><span class="v-sub">vs '+esc(p.lm.opp.replace(/足球俱乐部$/,''))+' '+resTxt+' · '+p.lm.min+'′'+(p.lm.rt!=null?' · '+Number(p.lm.rt).toFixed(1)+'分':'')+'</span></div>';
+  }
+  const free = e && e.free;
+  return '<tr class="clickable" data-uid="'+p.u+'">'+
+    '<td>'+nameCell(p, (p.a>0?p.a+' 岁':'')+' · '+esc(p.p||'—')+(free?' · U18 免费档':'')+(ss && ss.nc ? ' · 青年/非竞争赛事' : ''))+'</td>'+
+    '<td>'+appsTxt+'</td>'+
+    '<td>'+minTxt+'</td>'+
+    '<td>'+ratingTxt+'</td>'+
+    '<td>'+xpTxt+'</td>'+
+    '<td>'+monTxt+'</td>'+
+    '<td>'+gauge+'</td>'+
+    '<td>'+lastTxt+'</td>'+
+  '</tr>';
+}
+function xpBarColor(m){
+  if(m >= 125) return '#1d6f5c';
+  if(m >= 80) return '#c9a227';
+  if(m >= 40) return '#d9822b';
+  return '#b5473c';
+}
+function updateXpCalc(){
+  const g = id => { const el = $('#xf_' + id); return el ? (el.type === 'checkbox' ? el.checked : (el.type === 'range' ? parseInt(el.value,10) : el.value)) : null; };
+  const minutes = g('min'), res = g('res'), level = g('level'), opp = g('opp'), avgca = g('avgca'), pl = g('pl'), appsAt = g('apps'), potm = g('potm'), comp = g('comp');
+  [['min',minutes],['level',level],['opp',opp],['avgca',avgca],['pl',pl],['apps',appsAt]].forEach(([k,v]) => { const f = $('#fv_'+k); if(f) f.textContent = v; });
+
+  const m = Math.min(90, minutes);
+  let steps = 0;
+  if(m > 0){
+    steps = Math.max(1, Math.floor(m/5));
+    if(m >= 45){
+      if(res === 'W') steps += 1; else if(res === 'L') steps -= 1;
+      if(potm) steps += 1;
+    }
+  }
+  let F = (Math.floor(avgca/10) + level + Math.floor(opp/500)) / 40 + 0.5;
+  if(comp) F = Math.max(F, 1.0);
+  let r = pl === 0 ? 1 : level / pl;
+  if(level >= pl && appsAt <= 59) r = r * (1.5 - 0.5 * appsAt / 60);
+  r = Math.min(2.0, Math.max(comp ? 1.0 : 0.85, r));
+  const points = steps > 0 ? Math.floor(F * r * steps) : 0;
+  const band = xpBand(points);
+  const perMonth = points > 0 ? Math.ceil(125 / points) : null;
+  const out = $('#xfOut');
+  if(!out) return;
+  out.innerHTML =
+    '<div class="sec-title"><h2>单场结果</h2><span class="hint">'+(comp ? '竞争性比赛' : '非竞争性比赛')+' · '+minutes+' 分钟</span></div>'+
+    '<div class="xf-out">'+
+      '<div class="fact"><b>'+steps+'</b><span>steps 步数</span></div>'+
+      '<div class="fact"><b>'+F.toFixed(3)+'</b><span>F 比赛权重</span></div>'+
+      '<div class="fact"><b>'+r.toFixed(3)+'</b><span>r 级别比</span></div>'+
+      '<div class="fact"><b>'+points+'</b><span>单场经验点</span></div>'+
+    '</div>'+
+    '<div class="calldout">points = floor(F × r × steps) = floor('+F.toFixed(3)+' × '+r.toFixed(3)+' × '+steps+') = '+points+'</div>'+
+    '<div class="xp-line">单场 '+points+' 分 → 月均按单场折算属于 <b>'+band.label+'</b>；'+(perMonth ? '达到 125 分/月约需 <b>'+perMonth+'</b> 场这样的比赛。' : '未获得经验点。')+'</div>'+
+    '<div class="formula" style="margin-top:10px">steps = max(1, floor(min(90, m) / 5))\n        若 m ≥ 45：胜 +1 / 负 −1 / 全场最佳 +1\nF = (floor(avgCA / 10) + level + floor(oppRep / 500)) / 40 + 0.5\n        竞争性比赛 F 下限 1.0\nr = level / playedLevel（playedLevel=0 时为 1）\n        若 level ≥ playedLevel 且 appsAtLevel ≤ 59：\n        r ×= 1.5 − 0.5 × appsAtLevel / 60\nr 范围：竞争性 1.0–2.0 / 非竞争性 0.85–2.0</div>';
+}
+
+/* =====================================================================
+   页面 5：合同与身价
+   ===================================================================== */
+function renderValue(){
+  const el = $('#page-value');
+  const d = S.data;
+  const sq = d.players.filter(p => p.mine);
+  if(!sq.length){ el.innerHTML = '<div class="panel empty">未识别到执教俱乐部。</div>'; return; }
+  const totalVal = sq.reduce((a,p) => a + (p.val || 0), 0);
+  const totalWage = sq.reduce((a,p) => a + (p.wage || 0), 0);
+  const exp = sq.filter(p => p.daysLeft != null && p.daysLeft >= 0 && p.daysLeft <= 450 && !p.loan).length;
+  const nearestExp = sq.filter(p => p.daysLeft != null && p.daysLeft >= 0 && !p.loan).reduce((m,p) => Math.min(m, p.daysLeft), 99999);
+  const u24 = sq.filter(p => p.u24).length;
+  const rows = sortRows(sq, S.valSort.key, S.valSort.dir);
+
+  el.innerHTML =
+  '<div class="stats four">'+
+    statCard('阵容总身价', esc(fmtMoney(totalVal)), '', '存档当前身价合计（英镑）')+
+    statCard('周薪总额', esc(fmtMoney(totalWage)), '', '平均 ' + esc(fmtMoney(sq.length ? totalWage/sq.length : 0)) + '/周')+
+    statCard('合同 ≤450 天', exp, '', exp ? '进入贬值区 · 最近到期 ' + nearestExp + ' 天' : '暂无短期合同（非租借）')+
+    statCard('U24 球员', u24, '', '身价至少抬到球探潜力估值（潜力溢价）')+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="panel">'+
+    '<div class="table-wrap"><table class="grid" id="valTable">'+
+      '<thead><tr>'+
+        th('球员', 'name', S.valSort)+
+        th('年龄', 'age', S.valSort)+
+        th('CA / PA', 'ca', S.valSort)+
+        th('属性分', 'score', S.valSort)+
+        th('身价', 'val', S.valSort)+
+        th('周薪', 'wage', S.valSort)+
+        th('合同到期', 'daysLeft', S.valSort)+
+        '<th>剩余</th>'+
+        '<th>球队定位</th>'+
+        '<th>规则标签</th>'+
+      '</tr></thead><tbody>'+ rows.map(valRow).join('') +'</tbody>'+
+    '</table></div>'+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="panel pad">'+
+    '<div class="sec-title"><h2>FM27 身价模型要点</h2><span class="hint">caiograco 2026-12-04（代码 + 107,838 名球员 97.8% 吻合；27.2.0 更新后部分数值可能变动）</span></div>'+
+    '<div class="mech-grid">'+
+      '<div class="mech"><h4>计算顺序（每天重算 1/7 球员）</h4><ul>'+
+        '<li><b>声望 → 国家价格表</b>（权重最大；按球员所属俱乐部所在国家，不是联赛/国籍）</li>'+
+        '<li><b>位置</b>：进攻 ×1.0 · 中场 ×0.95 · 后卫 ×0.9 · 门将 ×0.75</li>'+
+        '<li><b>年龄</b>：30 岁后开始跌（门将 32 岁）</li>'+
+        '<li><b>合同</b>：剩余不足 <b>450 天</b>后逐日下调</li>'+
+        '<li><b>球队定位</b>：明星 ×1.2 · 常规主力 ×1.0 · 轮换 ×0.9</li>'+
+        '<li><b>出场时间</b>：+0.1 ~ −0.35（完全不踢的 B 队球员只剩约 30%）</li>'+
+        '<li><b>24 岁及以下</b>：至少抬到俱乐部球探的潜力估值（用评估潜力，不是真实 PA）</li>'+
+        '<li>最终低于约 1,000 归零</li>'+
+      '</ul></div>'+
+      '<div class="mech"><h4>本页怎么用</h4><ul>'+
+        '<li>“身价”与“周薪”是存档里的当前值；标签按规则给出提醒，不会重新计算价格（缺少各国价格表）。</li>'+
+        '<li><b>合同 &lt;450 天</b>：身价进入逐日递减区，想卖人尽量在 450 天前续约或出手。</li>'+
+        '<li><b>U24 潜力溢价</b>：年轻球员身价含球探潜力估值，可能远高于当前 CA 对应的价值。</li>'+
+        '<li><b>30+ 身价下行</b>：年龄开始扣减身价（门将 32 岁起）。</li>'+
+        '<li>出场时间越少，身价折减越多；想保值就要给够比赛时间。</li>'+
+      '</ul></div>'+
+    '</div>'+
+  '</div>';
+
+  $$('#valTable th.sortable').forEach(th => th.addEventListener('click', () => {
+    const k = th.dataset.sort;
+    if(S.valSort.key === k) S.valSort.dir *= -1;
+    else S.valSort = {key:k, dir:(k === 'name' ? 1 : -1)};
+    renderValue();
+  }));
+  $$('#valTable tbody tr').forEach(tr => tr.addEventListener('click', () => openDrawer(Number(tr.dataset.uid))));
+}
+function valRow(p){
+  const tags = valueTags(p).map(tagHtml).join('') || '<span class="muted">—</span>';
+  let remain;
+  if(p.daysLeft == null) remain = '<span class="muted">—</span>';
+  else if(p.daysLeft < 0) remain = '<span class="tag tag-red">已到期</span>';
+  else {
+    const cls = p.daysLeft <= 450 ? ' style="color:#a85c12"' : '';
+    remain = '<b class="num"'+cls+'>' + p.daysLeft + ' 天</b>';
+  }
+  return '<tr class="clickable" data-uid="'+p.u+'">'+
+    '<td>'+nameCell(p, esc(p.p||'—'))+'</td>'+
+    '<td class="num soft">'+(p.a>0?p.a+' 岁':'—')+'</td>'+
+    '<td><span class="num">'+p.ca+'</span><span class="muted"> / '+(p.pa>0?p.pa:'—')+'</span></td>'+
+    '<td>'+scoreCell(p)+'</td>'+
+    '<td class="num">'+(p.val?esc(fmtMoney(p.val)):'—')+'</td>'+
+    '<td class="num soft">'+(p.wage?esc(fmtWage(p.wage)):'—')+'</td>'+
+    '<td class="num soft">'+esc(fmtDate(p.end))+'</td>'+
+    '<td>'+remain+'</td>'+
+    '<td class="soft">'+esc(p.statusCN)+'</td>'+
+    '<td><div class="tags">'+tags+'</div></td>'+
+  '</tr>';
+}
+
+/* =====================================================================
+   页面 6：位置熟练度
+   ===================================================================== */
+function renderPos(){
+  const el = $('#page-pos');
+  const d = S.data;
+  const sq = d.players.filter(p => p.mine && p.posq);
+  if(!sq.length){ el.innerHTML = '<div class="panel empty">未识别到执教俱乐部或缺少位置数据。</div>'; return; }
+  const st = S.posState;
+  const cov = POSITIONS.map((pos, i) => sq.filter(p => p.posq[i] >= 15).length);
+
+  const covChips = '<button class="cov-chip'+(st.pos === -1 ? ' on' : '')+'" data-pos="-1">全部球员 <b>'+sq.length+'</b></button>' +
+    POSITIONS.map((pos, i) => '<button class="cov-chip'+(st.pos === i ? ' on' : '')+'" data-pos="'+i+'" title="'+pos.cn+'（≥15 人数）">'+pos.code+' <b>'+cov[i]+'</b></button>').join('');
+
+  let rows = sq.slice();
+  if(st.pos >= 0) rows = rows.filter(p => p.posq[st.pos] >= st.min);
+  if(st.sort === 'name') rows.sort((a,b) => a.n.localeCompare(b.n, 'zh-Hans-CN'));
+  else if(st.pos >= 0) rows.sort((a,b) => b.posq[st.pos] - a.posq[st.pos] || b.bestPosRating - a.bestPosRating || b.ca - a.ca);
+  else rows.sort((a,b) => b.bestPosRating - a.bestPosRating || b.ca - a.ca);
+
+  el.innerHTML =
+  '<div class="panel pad">'+
+    '<div class="sec-title"><h2>FM27 位置熟练度阈值</h2><span class="hint">caiograco 2026-11-25 · 2 万组随机配置引擎测试</span></div>'+
+    '<div class="pos-legend">'+
+      '<span class="pl"><span class="pswatch pc16">16+</span> 无可测代价</span>'+
+      '<span class="pl"><span class="pswatch pc15">15</span> 起出现（很轻微）</span>'+
+      '<span class="pl"><span class="pswatch pc12">10–14</span> 有代价：10 时单外场约 −0.04 xPts/场</span>'+
+      '<span class="pl"><span class="pswatch pcLow">1–9</span> 外场不再加深；门将更低更严重</span>'+
+    '</div>'+
+    '<p class="hint">全队都错位到 10：约 −0.35 xPts、−0.64 分/场（一个赛季约 24 分）；门将单独 10：约 −0.27 分/场、多丢 0.42 球；前锋代价最大（10 时约 1.9 分/赛季），边后卫/中卫单人错位代价较小。引擎读取的是战术位置上“该位置熟练度”，≥16 为无损。</p>'+
+  '</div>'+
+  '<div class="gap"></div>'+
+  '<div class="panel">'+
+    '<div class="toolbar" style="gap:8px">'+
+      '<div class="toolbar-row">'+
+        '<span class="muted" style="font-size:12.5px">位置覆盖（≥15 人数）</span>'+
+        '<div class="cov-chips" id="covChips">'+covChips+'</div>'+
+      '</div>'+
+      '<div class="toolbar-row">'+
+        '<div class="field-inline">筛选阈值 <select id="posMin">'+
+          '<option value="15"'+ (st.min===15?' selected':'') +'>≥15（可用）</option>'+
+          '<option value="16"'+ (st.min===16?' selected':'') +'>≥16（无代价）</option>'+
+          '<option value="12"'+ (st.min===12?' selected':'') +'>≥12</option>'+
+          '<option value="10"'+ (st.min===10?' selected':'') +'>≥10</option>'+
+        '</select> <span id="posFilterNote" class="muted"></span></div>'+
+        '<div class="field-inline">排序 <select id="posSort">'+
+          '<option value="best"'+ (st.sort==='best'?' selected':'') +'>最佳熟练度 ↓</option>'+
+          '<option value="name"'+ (st.sort==='name'?' selected':'') +'>姓名 A–Z</option>'+
+        '</select></div>'+
+        '<div class="spacer" style="flex:1"></div>'+
+        '<span class="muted" style="font-size:12.5px" id="posCount"></span>'+
+      '</div>'+
+    '</div>'+
+    '<div class="table-wrap" id="posTableWrap"></div>'+
+  '</div>'+
+  '<p class="hint">数值为存档中 15 个位置的 1–20 熟练度；深绿 = ≥16（无错位代价），浅绿 = 15，琥珀 = 10–14，灰色 = &lt;10。每行描边单元格为该球员最佳位置。点击球员行查看详情。</p>';
+
+  $('#covChips').addEventListener('click', e => {
+    const b = e.target.closest('.cov-chip'); if(!b) return;
+    S.posState.pos = Number(b.dataset.pos);
+    renderPos();
+  });
+  $('#posMin').addEventListener('change', e => { S.posState.min = parseInt(e.target.value, 10); renderPos(); });
+  $('#posSort').addEventListener('change', e => { S.posState.sort = e.target.value; renderPos(); });
+  renderPosTable(rows);
+}
+function renderPosTable(rows){
+  const st = S.posState;
+  $('#posCount').textContent = '显示 ' + rows.length + ' 人' + (st.pos >= 0 ? ' · ' + POSITIONS[st.pos].code + ' ≥ ' + st.min : '');
+  $('#posFilterNote').textContent = st.pos >= 0 ? '仅显示 ' + POSITIONS[st.pos].code + ' ≥ ' + st.min + ' 的球员' : '点击上方位置可筛选该位置球员';
+
+  const head = '<tr><th style="min-width:170px">球员</th>' + POSITIONS.map(p => '<th class="pos-th" title="'+p.cn+'">'+p.code+'</th>').join('') + '</tr>';
+  const body = rows.map(p => {
+    const cells = POSITIONS.map((pos, i) => {
+      const v = p.posq[i];
+      return '<td class="pos-td"><span class="poscell '+posCls(v)+(i === p.bestPosIndex ? ' best' : '')+'" title="'+pos.code+' '+pos.cn+'：'+v+'">'+v+'</span></td>';
+    }).join('');
+    return '<tr class="clickable" data-uid="'+p.u+'">'+
+      '<td class="name-td">'+nameCell(p, '最佳 '+p.bestPos.code+' '+p.bestPosRating+' · '+(p.a>0?p.a+' 岁':''))+'</td>'+
+      cells + '</tr>';
+  }).join('');
+  $('#posTableWrap').innerHTML = '<table class="grid pos-matrix" id="posTable"><thead>'+head+'</thead><tbody>'+(body || '<tr><td colspan="16"><div class="empty">没有符合该位置阈值的球员</div></td></tr>')+'</tbody></table>';
+  $$('#posTable tbody tr.clickable').forEach(tr => tr.addEventListener('click', () => openDrawer(Number(tr.dataset.uid))));
+}
+
+/* =====================================================================
+   页面 7：档位概率试算（原样保留 + 新样式）
+   ===================================================================== */
+const CALC_FIELDS = [
+  {id:'pro', label:'职业素养', min:1, max:20, val:14},
+  {id:'amb', label:'雄心', min:1, max:20, val:12},
+  {id:'det', label:'决心', min:1, max:20, val:12},
+  {id:'fac', label:'训练设施', min:1, max:20, val:14},
+  {id:'mor', label:'士气', min:1, max:20, val:12},
+  {id:'atm', label:'俱乐部氛围', min:1, max:20, val:12},
+  {id:'rel', label:'人际关系合计', min:-5, max:5, val:0},
+  {id:'stk', label:'经理支持 / 联赛状态', min:-2, max:2, val:0},
+];
+function renderCalc(){
+  if(S.calcBuilt) return;
+  S.calcBuilt = true;
+  const view = $('#page-calc');
+  const fields = CALC_FIELDS.map(f =>
+    '<div class="field"><label for="cf_'+f.id+'">'+f.label+'</label>'+
+      '<input id="cf_'+f.id+'" data-cf="'+f.id+'" type="range" min="'+f.min+'" max="'+f.max+'" step="1" value="'+f.val+'">'+
+      '<span class="fv" id="fv_'+f.id+'">'+f.val+'</span></div>'
+  ).join('');
+  view.innerHTML =
+  '<div class="calc-grid">'+
+    '<div class="panel pad">'+
+      '<div class="sec-title"><h2>档位评分试算</h2><span class="hint">按 FM24 代码还原的计分公式，估算下次掷骰的概率</span></div>'+
+      fields+
+      '<div class="field"><label for="cf_cap">队长身份</label><select id="cf_cap" data-cf="cap">'+
+        '<option value="0">不是队长</option><option value="1">副队长 +1（需领导力 ≥9）</option><option value="2">队长 +2（需领导力 ≥9）</option></select></div>'+
+      '<div class="field"><label for="cf_lang">语言适应</label><select id="cf_lang" data-cf="lang">'+
+        '<option value="0">无问题</option><option value="-1">俱乐部有人能沟通 −1</option><option value="-3">无人共享语言 −3</option></select></div>'+
+      '<div class="field check"><label><input type="checkbox" id="cf_listed" data-cf="listed"> 被挂牌转会 / 租借（−3，并触发只降不升的重掷）</label></div>'+
+      '<div class="formula">分数 = (职业 + 雄心 + 决心) ÷ 3 − 4\n     + 训练设施 ÷ 4        （最高 +5）\n     + (士气 − 10) ÷ 2\n     + (俱乐部氛围 − 10) ÷ 3  （−3 ~ +3）\n     + 人际关系            （−5 ~ +5）\n     + 队长 / 副队长        （+2 / +1，需领导力 ≥9）\n     − 语言惩罚 / 挂牌 −3 / 经理项（−2 ~ +2）\n→ 取整到 1–20 行，掷 0–99 查概率表</div>'+
+      '<p class="hint">示例：职业 14、雄心 12、决心 12、设施 14、士气 12（不含氛围）→ 约 13.2，最可能 3档（55%）；再加上氛围 12 → 约 13.8，3档 50%、4档 35%。</p>'+
+    '</div>'+
+    '<div style="display:flex;flex-direction:column;gap:12px">'+
+      '<div class="panel pad" id="calcOut"></div>'+
+      '<div class="panel pad">'+
+        '<details class="mini" open><summary>FM27 实测分布（续约 / 转会后的档位，caiograco 统计）</summary>'+
+          '<div class="hint" style="margin:0 0 6px">按职业/雄心/决心均值分组：</div>'+
+          '<table class="simple"><thead><tr><th>P/A/D 均分</th><th>1档</th><th>2档</th><th>3档</th><th>4档</th><th>5档</th><th>样本</th></tr></thead><tbody>'+
+            empRow('<7','23%','53%','19%','5%','0%','1,660')+
+            empRow('7–9','20%','46%','27%','6%','1%','4,319')+
+            empRow('9–11','14%','36%','40%','8%','2%','11,146')+
+            empRow('11–13','8%','25%','48%','14%','5%','15,464')+
+            empRow('13–15','5%','15%','50%','22%','8%','15,161')+
+            empRow('15–17','3%','10%','45%','31%','12%','3,795')+
+            empRow('17+','1%','5%','25%','48%','21%','112')+
+          '</tbody></table>'+
+          '<div class="hint" style="margin:6px 0 6px">同批球员（均分 12–15）按俱乐部声望分组：</div>'+
+          '<table class="simple"><thead><tr><th>俱乐部声望</th><th>1档</th><th>2档</th><th>3档</th><th>4档</th><th>5档</th></tr></thead><tbody>'+
+            empRow('&lt; 2,000','10%','29%','50%','8%','2%','')+
+            empRow('2,000–4,000','7%','24%','53%','11%','5%','')+
+            empRow('4,000–6,000','4%','13%','51%','24%','9%','')+
+            empRow('6,000–8,000','2%','8%','39%','36%','14%','')+
+            empRow('8,000+','1%','5%','28%','44%','22%','')+
+          '</tbody></table>'+
+          '<p class="hint">大俱乐部设施更好，4–5 档比例明显更高；这与公式里“训练设施 ÷ 4”一项吻合。样本来自 FM27 12 个赛季存档。</p>'+
+        '</details>'+
+      '</div>'+
+    '</div>'+
+  '</div>';
+
+  $$('#page-calc [data-cf]').forEach(el => {
+    el.addEventListener('input', () => {
+      const id = el.dataset.cf;
+      const fv = $('#fv_' + id);
+      if(fv) fv.textContent = el.type === 'checkbox' ? (el.checked ? '是' : '否') : el.value;
+      updateCalc();
+    });
+  });
+  updateCalc();
+}
+function empRow(a,b,c,d,e,f,g){
+  return '<tr><td>'+a+'</td><td>'+b+'</td><td>'+c+'</td><td>'+d+'</td><td>'+e+'</td><td>'+f+'</td>'+(g?'<td>'+g+'</td>':'')+'</tr>';
+}
+function calcVal(id){
+  const el = document.querySelector('#page-calc [data-cf="'+id+'"]');
+  if(!el) return 0;
+  if(el.type === 'checkbox') return el.checked ? 1 : 0;
+  return parseFloat(el.value) || 0;
+}
+function updateCalc(){
+  const pro = calcVal('pro'), amb = calcVal('amb'), det = calcVal('det'), fac = calcVal('fac');
+  const mor = calcVal('mor'), atm = calcVal('atm'), rel = calcVal('rel'), stk = calcVal('stk');
+  const cap = calcVal('cap'), lang = calcVal('lang'), listed = calcVal('listed');
+  const breakdown = [
+    ['性格（(P+A+D)/3 − 4）', (pro+amb+det)/3 - 4],
+    ['训练设施（'+fac+' ÷ 4）', fac/4],
+    ['士气（('+mor+' − 10) ÷ 2）', (mor-10)/2],
+    ['俱乐部氛围（('+atm+' − 10) ÷ 3）', (atm-10)/3],
+    ['人际关系', rel],
+    ['队长身份', cap],
+    ['语言适应', lang],
+    ['经理支持 / 联赛状态', stk],
+    ['挂牌', listed ? -3 : 0],
+  ];
+  const raw = breakdown.reduce((a,b) => a + b[1], 0);
+  const row = Math.min(20, Math.max(1, Math.round(raw)));
+  const odds = ODDS[row];
+  const maxP = Math.max(...odds);
+  const bestTier = odds.indexOf(maxP) + 1;
+  const ev = odds.reduce((a,v,i) => a + v*(i+1)/100, 0);
+  const p45 = odds[3] + odds[4];
+  const out = $('#calcOut');
+  if(!out) return;
+  out.innerHTML =
+    '<div class="sec-title" style="margin-bottom:4px"><h2>估算结果</h2></div>'+
+    '<div class="score-big"><b>'+raw.toFixed(2)+'</b><span>原始分 → 取整为第 <b style="color:var(--ink)">'+row+'</b> 行（1–20）</span></div>'+
+    '<div class="breakdown">'+breakdown.map(b => '<div><span>'+b[0]+'</span><b>'+signed(Math.round(b[1]*100)/100)+'</b></div>').join('')+'</div>'+
+    '<div class="odds" style="margin-top:12px">'+odds.map((v,i) =>
+      '<div class="odd '+tierClass(i+1)+'"><span class="ol">'+(i+1)+'档 · '+TIER_PCT_TXT[i+1]+'</span><span class="ob"><i style="width:'+v+'%"></i></span><span class="pct">'+v+'%</span></div>'
+    ).join('')+'</div>'+
+    '<div class="calldout">最可能：<b>'+bestTier+'档（'+maxP+'%）</b> · 期望档位 '+ev.toFixed(2)+' · 4–5档合计 '+p45+'%</div>'+
+    '<p class="hint">分项公式来自 LightningFlik 对 FM24 代码的解读与社区整理；FM27 未公开源码，概率表可能随版本微调，请以存档实测为准。</p>';
+}
+
+/* =====================================================================
+   页面 8：机制说明
+   ===================================================================== */
+function oddsTableHtml(){
+  let rows = '';
+  for(let s=1;s<=20;s++){
+    rows += '<tr><td>'+s+'</td>'+ODDS[s].map(v => '<td'+(v>=50?' class="hl"':'')+'>'+v+'%</td>').join('')+'</tr>';
+  }
+  return '<table class="simple"><thead><tr><th>分数</th><th>1档 70%</th><th>2档 75%</th><th>3档 85%</th><th>4档 95%</th><th>5档 100%</th></tr></thead><tbody>'+rows+'</tbody></table>';
+}
+function renderAbout(){
+  const view = $('#page-about');
+  view.innerHTML =
+  '<div class="panel pad">'+
+  '<div class="prose">'+
+    '<h2>口径说明与来源</h2>'+
+    '<p>本工具是一个<b>只读存档分析器</b>：把 FM27 存档中的隐藏档位字节、球员属性、身价、合同、赛季统计与位置熟练度拼在一起，供单机养成与交易决策参考。不同模块的证据强度不同，下面逐项标明。</p>'+
+
+    '<h3>一、隐藏档位 Progression Factor（已确认度最高）</h3>'+
+    '<table class="tier-table"><thead><tr><th>档位</th><th>CA 上限（占 PA）</th><th>PA 150 停在</th><th>说明</th></tr></thead><tbody>'+
+      '<tr class="tier-1"><td><b>1档</b></td><td><b>70%</b></td><td>105</td><td>最低档</td></tr>'+
+      '<tr class="tier-2"><td><b>2档</b></td><td><b>75%</b></td><td>112</td><td>偏低档</td></tr>'+
+      '<tr class="tier-3"><td><b>3档</b></td><td><b>85%</b></td><td>127</td><td>最常见，约一半球员</td></tr>'+
+      '<tr class="tier-4"><td><b>4档</b></td><td><b>95%</b></td><td>142</td><td>接近兑现全部潜力</td></tr>'+
+      '<tr class="tier-5"><td><b>5档</b></td><td><b>100%</b>（无上限）</td><td>150</td><td>只有这一档能长满 PA</td></tr>'+
+    '</tbody></table>'+
+    '<p class="hint">存储位置：FM27 存档 <span class="mono">game_db</span> 球员记录，<span class="mono">+0</span> uint16 CA、<span class="mono">+2</span> int16 PA、<span class="mono">+7</span> uint8 档位（0–5）。在社区与本地存档上实测：档位字节取值全在 0–5，各档 CA/PA 的堆积峰值正好落在 70/75/85/95，短时间跨度下仅约 1% 球员档位变化（符合“事件重掷”）。FM24 内存位置为 <span class="mono">Player+0x263</span>。硬停而非减速；已得 CA 不回收；FM24 另有职业/雄心 ≤3 时 CA 压在 PA 60–90% 的独立刹车。</p>'+
+
+    '<h3>二、档位怎么掷、何时重掷</h3>'+
+    '<div class="formula">分数 = (职业素养 + 雄心 + 决心) ÷ 3 − 4\n     + 训练设施 ÷ 4（最高 +5）\n     + (士气 − 10) ÷ 2\n     + (俱乐部氛围 − 10) ÷ 3（−3 ~ +3）\n     + 人际关系（−5 ~ +5）\n     + 队长 +2 / 副队长 +1（仅当领导力 ≥9）\n     − 被挂牌 −3\n     − 语言：有人能沟通 −1；无人共享语言 −3\n     + 经理支持 / 联赛状态（−2 ~ +2）\n→ 取整 1–20 行，掷 0–99 查概率表；20 分时 5 档概率也只有 35%</div>'+
+    '<details class="mini"><summary>完整概率表（分数 1–20 × 五档，FM24 代码还原）</summary>'+oddsTableHtml()+'</details>'+
+    '<div class="mech-grid">'+
+      '<div class="mech"><h4>替换式重掷（可升可降）</h4><ul>'+
+        '<li>首次掷骰：月度发展时档位仍为 0</li><li>转会、交换、租借买断</li>'+
+        '<li>新合同<b>开始生效</b>的那一天（不是签字日）</li>'+
+        '<li>训练设施变化 —— 全队重掷</li><li>换帅 —— 全队重掷</li></ul></div>'+
+      '<div class="mech"><h4>只降不升（取旧档与新掷较小值）</h4><ul>'+
+        '<li>被挂牌转会 / 租借</li><li>擅自离队（AWOL）</li>'+
+        '<li>≥14 天伤病或禁赛、重伤</li><li>事件导致性格变化</li></ul></div>'+
+    '</div>'+
+    '<p style="margin-top:8px"><b>突破：</b>每月检查。设施 ≥17、职业 ≥15、PA ≥180 每月必突破；设施 17+ 其他球员按职业素养有小概率（职业 10 约 1/120、15 约 5%、20 约 9%）；设施 &lt;17 时 PA ≥125 无机会（PA &lt;125 例外）。突破只是当月的上限临时抬高，档位字节不变。</p>'+
+
+    '<h3>三、属性打分（《球员打分权重 v20261225 新版本.xlsx》）</h3>'+
+    '<p>全表只有一套 34 项属性权重、<b>不分位置</b>；<b>门将不打分</b>。使用 1–20 显示属性，每项按 5 段 <span class="mono">1→4、4→8、8→12、12→16、16→20</span>（段宽 3/4/4/4/4）段内线性、跨段累加，属性值 1 得 0 分。34 项里只有 <b>23 项权重非零</b>，总分满分 <b>374.5</b>（无归一化）。强度阶梯：≥240 南北争冠、250 全国联赛、260 英乙、275 英甲、290 英冠、300 英超争冠；参照球员：哈兰德 334、哈基米 318、罗德里 310、凯恩 309、范戴克 305、登贝莱 304、亚马尔 301、B费 299。用当前球星属性回算，结果与表中参照分数基本吻合（差异来自存档年份的成长/衰退）。弱势脚取左右脚较低值；抗压取隐藏 Pressure。</p>'+
+
+    '<h3>四、比赛经验（FM24 代码，FM27 为估算）</h3>'+
+    '<p>每月按出场分钟、赛果、当场最佳、比赛强度 F 与级别比 r 折算点数，在球员专属发展日换成成长档。<b>目标约 125 分/月，超过 150 收益极小</b>；U18 有免费最低档；年轻球员每分钟最高约 2 倍。评分、进球、助攻不计分。关键公式：</p>'+
+    '<div class="formula">steps = max(1, floor(min(90, 分钟) / 5))\n        m ≥ 45：胜 +1 / 负 −1 / 当场最佳 +1\nF = (floor(avgCA / 10) + level + floor(oppRep / 500)) / 40 + 0.5\n        竞争性比赛 F ≥ 1.0；avgCA = 双方出场球员按分钟加权平均\nr = level / playedLevel（playedLevel=0 时为 1）\n        若 level ≥ playedLevel 且 appsAtLevel ≤ 59：r ×= 1.5 − 0.5 × appsAtLevel / 60\n        r 范围：竞争性 1.0–2.0；非竞争性 0.85–2.0\npoints = floor(F × r × steps)</div>'+
+    '<p class="hint">月积分档位：&lt;20 无 · 20–39 0档 · 40–59 1档 · 60–79 2档 · 80–99 3档 · 100–124 4档 · 125–149 5档 · 150+ 6档。本应用的赛季/月均/上一场 XP 均为<b>估算</b>：赛事级别由参赛俱乐部平均声望估算（非官方赛事声望），avgCA 用本队前 16 人平均 CA 近似，r 按年龄保守取 1.0–1.5，逐场分布由赛季汇总近似；仅供相对比较。</p>'+
+
+    '<h3>五、合同与身价（FM27 代码 + 存档校验）</h3>'+
+    '<p>caiograco 2026-12-04 研究（与 107,838 名球员 97.8% 吻合；27.2.0 更新后部分数值可能变）：每天重算 1/7 球员；顺序为 声望→国家价格表（权重最大）→ 位置（进攻 1.0 / 中场 0.95 / 后卫 0.9 / 门将 0.75）→ 年龄（30 岁后跌，门将 32）→ 合同（剩余 &lt;450 天逐日下调）→ 球队定位（明星 1.2 / 主力 1.0 / 轮换 0.9）→ 出场时间（+0.1 ~ −0.35）→ 24 岁及以下至少抬到球探潜力估值 → 低于约 1,000 归零。本应用只显示存档当前身价/周薪与规则标签，不重算价格（缺少各国价格表）。</p>'+
+
+    '<h3>六、位置熟练度（FM27 引擎实测）</h3>'+
+    '<p>caiograco 2026-11-25 用 2 万组随机配置测试：熟练度 <b>≥16 无可测代价</b>，15 起出现（很小），10 时单名外场约 −0.04 xPts/场（≈1.4 分/赛季）；全队+门将 10 约 −0.35 xPts、−0.64 分/场；门将单独 10 约 −0.27 分/场、多丢 0.42 球；前锋代价最大（10 时约 1.9 分/赛季）；外场代价在 10 以下不再加深，门将一直加深到 5。引擎读取的是战术位置对应的熟练度。</p>'+
+
+    '<h3>七、中文名（游戏语言库）</h3>'+
+    '<p>球员中文名来自玩家本机游戏安装目录的 <span class="mono">shared/data/database/db/&lt;版本&gt;/&lt;版本&gt;_fm/lang_db.dat</span>：其中的中文姓名表是“中文译名 ↔ 拉丁写法”对照（如 姆巴佩 ↔ Mbappé）。本应用只读取本机游戏文件，不联网、不分发游戏数据；解析结果按词匹配（优先整名与长词组，如 De Bruyne、van Dijk），日/韩/中球员按“姓+名”顺序拼成（孙兴慜、久保建英）。同名多译时取出现次数最多、用字最常见的译法，<b>因此可能与游戏内显示或媒体常用译名略有出入</b>；界面始终同时保留英文原名，搜索支持中英文。找不到游戏语言库时自动回退为英文名。</p>'+
+
+    '<h3>八、数据与证据强度</h3>'+
+    '<ul>'+
+      '<li><b>档位、属性打分、位置熟练度、身价标签</b>：基于存档真实字段或社区已校验规则，可放心参考。</li>'+
+      '<li><b>比赛经验 XP</b>：公式来自 FM24 代码与实机验证（LightningFlik 注明 FM24 only），FM27 未验证且本应用做了近似，请看作相对指标。</li>'+
+      '<li><b>档位概率试算</b>：计分公式与概率表来自 FM24 代码解读，FM27 实测分布见试算页。</li>'+
+      '<li>数据读取：fmsave 0.26.2 对 FM27 27.2.1 按未验证构建借用布局；CA/PA 100% 读出，档位字节为固定偏移直读并已统计校验。</li>'+
+    '</ul>'+
+
+    '<h3>九、来源</h3>'+
+    '<div class="src">'+
+      '• FM-Arena 原帖：The hidden, variable, probabilistic cap to CA growth（2026-11-13）<br>'+
+      '&nbsp;&nbsp;<a href="https://fm-arena.com/threads/the-hidden-variable-probabilistic-cap-to-ca-growth.115" target="_blank" rel="noopener">fm-arena.com/threads/…-ca-growth.115</a><br>'+
+      '• FM-Arena：[FM24] The ability cap（LightningFlik，2026-12-07）<br>'+
+      '&nbsp;&nbsp;<a href="https://fm-arena.com/threads/fm24-the-ability-cap-or-why-you-never-reached-your-potential.839/" target="_blank" rel="noopener">fm-arena.com/threads/…-your-potential.839</a><br>'+
+      '• FM-Arena：[FM24] Match experience（LightningFlik，2026-12-07）<br>'+
+      '&nbsp;&nbsp;<a href="https://fm-arena.com/posts/2408" target="_blank" rel="noopener">fm-arena.com/posts/2408</a><br>'+
+      '• FM-Arena：FM27 match engine: what we know so far（caiograco 等，位置熟练度 2026-11-25）<br>'+
+      '&nbsp;&nbsp;<a href="https://fm-arena.com/threads/fm27-match-engine-what-we-know-so-far.122/" target="_blank" rel="noopener">fm-arena.com/threads/…-so-far.122</a><br>'+
+      '• FMPortugal：Player values in FM27: prices and offers（2026-12-10，caiograco 2026-12-04）<br>'+
+      '&nbsp;&nbsp;<a href="https://fmportugal.net/en/valor-jogadores-fm27/" target="_blank" rel="noopener">fmportugal.net/en/valor-jogadores-fm27/</a><br>'+
+      '• FMPortugal：Why your youngsters never reach their potential in FM27（2026-11-27）<br>'+
+      '&nbsp;&nbsp;<a href="https://fmportugal.net/en/teto-potencial-fm27/" target="_blank" rel="noopener">fmportugal.net/en/teto-potencial-fm27/</a><br>'+
+      '• 爆棚：FM的CA到底怎么算的——逆向 pre-game editor（ChoreaW，2026-11-04）<br>'+
+      '&nbsp;&nbsp;<a href="https://www.playgm.cc/thread-986285-1-1.html" target="_blank" rel="noopener">playgm.cc/thread-986285-1-1.html</a><br>'+
+      '• 爆棚：五星教练详细评星规则（owen1028，2024-10-21）· B 站原视频 BV1xB4g63E37<br>'+
+      '• 权重表：<b>球员打分权重v20261225新版本.xlsx</b>（用户提供，sheet「权重表 Weights」）<br><br>'+
+      '⚠️ 以上为社区逆向结论，并非 SI 官方文档；不同版本可能有差异。工具仅供单机存档分析与养成决策参考，请先备份存档再配合编辑器使用。'+
+    '</div>'+
+  '</div></div>';
+}
+
+/* =====================================================================
+   抽屉：球员详情
+   ===================================================================== */
+let drawerUid = null;
+function attrScoreCard(p){
+  if(p.gk){
+    return '<div class="card"><h3>属性打分（权重表 v20261225）</h3>'+
+      '<p class="hint" style="margin:0">门将不打分。权重表原文：“门将不打分”，且表中没有门将属性（反应、手控球、出击等）的权重。</p></div>';
+  }
+  if(p.sc == null) return '<div class="card"><h3>属性打分（权重表 v20261225）</h3><p class="hint" style="margin:0">缺少属性数据，无法计算。</p></div>';
+  const sc = p.sc;
+  const posPct = clamp(sc / SCORE_MAX * 100, 0, 100);
+  const ticks = [240,250,260,275,290,300].map(v => '<span class="sttick" style="left:'+(v/SCORE_MAX*100).toFixed(2)+'%" title="'+v+' 分参考线"></span>').join('');
+  const labs =
+    '<span class="stlab left" style="left:'+(240/SCORE_MAX*100).toFixed(2)+'%">240</span>'+
+    '<span class="stlab" style="left:'+(300/SCORE_MAX*100).toFixed(2)+'%">300</span>'+
+    '<span class="stlab right" style="left:100%">满分 '+SCORE_MAX.toFixed(1)+'</span>';
+  const maxTotal = SCORE_ATTRS.reduce((m,a) => m + a.lut[20], 0);
+  const rows = SCORE_ATTRS.map((a,i) => ({a, v: clamp(Number(p.sa[i]) || 1, 1, 20), s: p.saScores[i], full: a.lut[20]})).sort((x,y) => (y.s - x.s) || (y.v - x.v));
+  const detail = rows.map(r =>
+    '<tr><td><span class="tier-badge t'+r.a.tier+'">'+r.a.tier+'</span>'+esc(r.a.label)+'</td><td>'+r.v+'<small class="muted">/20</small></td><td>'+r.s.toFixed(1)+'</td><td class="muted">'+r.full.toFixed(1)+'</td></tr>'
+  ).join('');
+  return '<div class="card">'+
+    '<h3>属性打分（按《球员打分权重 v20261225 新版本》）</h3>'+
+    '<div class="score-head"><div class="score-num"><b>'+sc.toFixed(1)+'</b><span>/ '+maxTotal.toFixed(1)+' 分</span></div><span class="lvl-pill" title="按权重表“分段 / 强度”对照">'+esc(p.lvl.full)+'</span></div>'+
+    '<div class="score-track"><div class="stbar"><i style="width:'+posPct.toFixed(1)+'%"></i></div>'+ticks+labs+'</div>'+
+    '<p class="hint">1–20 显示属性，5 段（1→4、4→8、8→12、12→16、16→20）段内线性、跨段累加，属性值 1 得 0 分；34 项属性中仅 23 项权重非零，满分 '+maxTotal.toFixed(1)+'，不分位置。</p>'+
+    '<details class="mini"><summary>查看 23 项计分属性明细（按贡献从高到低）</summary>'+
+      '<table class="simple score-detail"><thead><tr><th>属性（权重档）</th><th>数值</th><th>得分</th><th>满分</th></tr></thead><tbody>'+detail+
+      '<tr><td><b>合计</b></td><td></td><td><b>'+sc.toFixed(1)+'</b></td><td class="muted"><b>'+maxTotal.toFixed(1)+'</b></td></tr></tbody></table>'+
+      '<p class="hint">S/A/B/C/D 为权重表 I 列的重要度分级，不是球员等级。另有 11 项权重为 0：团队合作、传球、盯人、技术、防守站位、无球跑动、勇敢、侵略性、才华、抢断、传中；领导力、体质、点球、角球、界外球、任意球及其他隐藏属性不计分。弱势脚取左右脚较低值，抗压取隐藏 Pressure。</p>'+
+    '</details>'+
+    '<p class="hint">强度参照：'+SCORE_REFS.map(r => esc(r[0])+' '+r[1]).join(' · ')+'。普通联赛口径；杯赛/大赛中“大赛”影响力上升、“稳定”下降。</p>'+
+  '</div>';
+}
+function posCard(p){
+  if(!p.posq) return '<div class="card"><h3>位置熟练度</h3><p class="hint" style="margin:0">缺少位置数据。</p></div>';
+  const cells = POSITIONS.map((pos, i) => {
+    const v = p.posq[i];
+    return '<div class="pos-m '+posCls(v)+(i === p.bestPosIndex ? ' best' : '')+'" title="'+pos.code+' '+pos.cn+'：'+v+'"><span>'+pos.code+'</span><b>'+v+'</b></div>';
+  }).join('');
+  const good = POSITIONS.map((pos,i) => ({pos, v:p.posq[i]})).filter(x => x.v >= 15).sort((a,b) => b.v - a.v);
+  return '<div class="card">'+
+    '<h3>位置熟练度（15 个位置，1–20）</h3>'+
+    '<div class="pos-mini">'+cells+'</div>'+
+    '<div class="kv-grid" style="margin-top:10px">'+
+      kv('最佳位置', esc(p.bestPos.code) + ' <small>' + esc(p.bestPos.cn) + '</small>', '')+
+      kv('最佳评分', p.bestPosRating, '/20')+
+      kv('≥15 位置数', good.length, '个')+
+    '</div>'+
+    '<div class="xp-line">≥15 的位置：' + (good.length ? good.map(x => esc(x.pos.code) + ' ' + x.v).join(' · ') : '无') + '</div>'+
+    '<p class="hint">FM27 错位成本：≥16 无可测代价；15 起出现（很轻微）；10 左右代价最大（单外场约 −0.04 xPts/场，前锋最贵；门将 10 约 −0.27 分/场、多丢 0.42 球）；外场 10 以下不再加深。引擎读取的是战术位置对应的熟练度。</p>'+
+  '</div>';
+}
+function xpCard(p){
+  const e = p.xpEst;
+  const ss = p.ss;
+  const ctx = (S.data && S.data.xp_ctx) || {};
+  if(!ss || !(ss.min > 0) || !e || !(e.apps > 0)){
+    const free = p.a > 0 && p.a <= 18 ? freeBandOf(p) : null;
+    return '<div class="card"><h3>比赛经验（FM24 模型 · 估算）</h3>'+
+      '<p class="hint" style="margin:0">本赛季暂无出场记录（或未进入球队统计）。'+(free ? ' U18 免费档：每月约 '+free.pts+' 分等价（band '+free.band+'）。' : '')+'</p></div>';
+  }
+  const w = Math.min(100, e.monthly / 125 * 100);
+  const lm = e.lm;
+  let lmHtml = '<span class="muted">上一场无出场记录</span>';
+  if(lm && p.lm){
+    const rt = p.lm.res === 'W' ? '胜' : p.lm.res === 'L' ? '负' : p.lm.res === 'D' ? '平' : '';
+    lmHtml = '上一场 vs '+esc(p.lm.opp)+'（'+rt+' · '+p.lm.min+' 分钟'+(p.lm.rt!=null?' · 评分 '+Number(p.lm.rt).toFixed(1):'')+'）：≈ <b>'+lm.xp+'</b> 分（'+lm.steps+' 步 × F '+lm.F.toFixed(2)+' × r '+lm.r.toFixed(2)+'）';
+  }
+  const free = e.free;
+  return '<div class="card">'+
+    '<h3>比赛经验（按 FM24 公式估算）</h3>'+
+    '<div class="score-head"><div class="score-num"><b>'+e.monthly.toFixed(0)+'</b><span>月均 XP / 目标 125</span></div><span class="band-pill '+e.band.cls+'">'+e.band.label+'</span></div>'+
+    '<div class="score-track" style="margin-top:12px"><div class="stbar"><i style="width:'+w.toFixed(0)+'%;background:'+xpBarColor(e.monthly)+'"></i></div>'+
+      '<span class="stlab left" style="left:0">0</span><span class="stlab" style="left:80%">100</span><span class="stlab right" style="left:100%">125</span></div>'+
+    '<div class="kv-grid" style="margin-top:6px">'+
+      kv('出场', (ss.st + ss.sb), '场')+
+      kv('首发 / 替补', ss.st + ' / ' + ss.sb, '')+
+      kv('总分钟', fmt(ss.min), '′')+
+      kv('场均分钟', Math.round(ss.min / (ss.st + ss.sb)), '′')+
+      kv('赛季 XP（估算）', fmt(e.xp), '')+
+      kv('场均评分', ss.ar != null ? ss.ar.toFixed(2) : '—', '')+
+    '</div>'+
+    '<div class="xp-line">'+lmHtml+'</div>'+
+    (ss.nc ? '<div class="xp-line">当前统计来自<b>青年 / 非竞争赛事</b>（non_competitive）：F 按 level 1 且无 1.0 下限估算，只作相对参考。</div>' : '')+
+    (free ? '<div class="xp-line">U18 免费档：职业素养 '+p.pro+' → 每月约 <b>'+free.pts+'</b> 分等价（band '+free.band+'）；比赛经验只对超过约 '+free.above+' 分的部分有额外帮助。</div>' : '')+
+    '<p class="hint">估算参数：赛事级别 '+esc(ctx.level||'—')+' · 平均 CA '+esc(ctx.avg_ca||'—')+' · 对手平均声望 '+esc(ctx.opp_rep||'—')+'。赛季 XP 由出场数×平均分钟折算步数，叠加球队联赛战绩与 POTM；r 按年龄保守取 1.5/1.35/1.2/1.0。非游戏内部数值，仅供相对比较。</p>'+
+  '</div>';
+}
+function valueCard(p){
+  const tags = valueTags(p).map(tagHtml).join('');
+  let daysTxt = '—';
+  if(p.daysLeft != null) daysTxt = p.daysLeft < 0 ? '已到期' : (p.daysLeft + ' 天' + (p.daysLeft <= 450 ? '（<450 天）' : ''));
+  return '<div class="card">'+
+    '<h3>合同与身价</h3>'+
+    '<div class="score-head"><div class="value-big">'+esc(fmtMoney(p.val))+'</div><div class="tags">'+(tags || '<span class="muted" style="font-size:12px">无特殊规则标签</span>')+'</div></div>'+
+    '<div class="kv-grid" style="margin-top:10px">'+
+      kv('周薪', esc(fmtWage(p.wage)), '')+
+      kv('合同到期', esc(fmtDate(p.end)), '')+
+      kv('合同剩余', esc(daysTxt), '')+
+      kv('球队定位', esc(p.statusCN), '')+
+      kv('合同开始', esc(fmtDate(p.start)), '')+
+      kv('租借状态', p.loan ? '租借中' : '非租借', '')+
+    '</div>'+
+    '<p class="hint">FM27 身价模型要点（caiograco 2026-12-04，存档仅展示当前值）：合同剩 &lt;450 天逐日贬值；30 岁后（门将 32）年龄扣减；24 岁及以下至少抬到球探潜力估值；球队定位 明星×1.2 / 主力×1.0 / 轮换×0.9；出场时间 +0.1~−0.35；位置系数 进攻1.0/中场0.95/后卫0.9/门将0.75。</p>'+
+  '</div>';
+}
+function kv(k, v, unit){
+  return '<div class="kv"><div class="k">'+k+'</div><div class="v">'+v+(unit && unit !== '' ? '<small>'+unit+'</small>' : '')+'</div></div>';
+}
+function gapText(g){
+  if(g == null) return '—';
+  return g >= 0 ? String(g) : '已超 ' + (-g);
+}
+function openDrawer(uid){
+  const p = S.data.players.find(x => x.u === uid);
+  if(!p) return;
+  drawerUid = uid;
+  const capPct = p.cap != null ? Math.round(p.cap * 100) : null;
+  const caPct = p.pa > 0 ? Math.min(100, p.ca / p.pa * 100) : 0;
+  const c = p.t >= 0 && p.t <= 5 ? p.t : 0;
+
+  const desc = c === 0 ? '尚未掷骰：新生成的球员或新存档首月，游戏会在下次月度发展时掷出档位。'
+    : c === 1 ? 'CA 最多长到 PA 的 70%——成长空间被压得最狠的一档，常见于性格差、士气低或设施差的球员。'
+    : c === 2 ? 'CA 最多长到 PA 的 75%，仍属低档位，通常只有性格与俱乐部环境都偏弱时才会落到这里。'
+    : c === 3 ? 'CA 最多长到 PA 的 85%——社区统计里最常见的一档（约占一半球员）。'
+    : c === 4 ? 'CA 最多长到 PA 的 95%，接近兑现全部潜力。'
+    : '没有档位上限，可以一路长到 100% PA（仍受年龄、出场时间、伤病影响）。';
+
+  const ladder = [1,2,3,4,5].map(t =>
+    '<div class="lad '+tierClass(t)+(c===t?' on':'')+'"><b>'+t+'档</b><span>'+(t===5?'100%':TIER_PCT_TXT[t])+'</span></div>'
+  ).join('');
+  const ticks = [70,75,85,95].map(v => '<span class="tick" style="left:'+v+'%" title="'+v+'% PA"></span>').join('');
+  const capFlag = p.cap != null ? '<span class="capflag'+(capPct>=95?' right':'')+'" style="left:'+capPct+'%"><em>档位上限 '+capPct+'%'+(p.capCA!=null?' = '+p.capCA:'')+'</em></span>' : '';
+  const bubble = '<span class="cabubble'+(caPct>=92?' right':'')+'" style="left:'+caPct.toFixed(1)+'%">CA '+p.ca+'</span>';
+
+  let scoreHtml;
+  if(p.base != null){
+    const b = p.base;
+    const row = Math.min(20, Math.max(1, Math.round(b)));
+    const odds = ODDS[row];
+    const best = Math.max(...odds);
+    const oddsHtml = odds.map((v,i) =>
+      '<div class="odd '+tierClass(i+1)+'"><span class="ol">'+(i+1)+'档</span><span class="ob"><i style="width:'+v+'%"></i></span><span class="pct">'+v+'%</span></div>'
+    ).join('');
+    scoreHtml =
+      '<div class="card">'+
+        '<h3>档位评分参考（部分因子）</h3>'+
+        '<div class="score-big"><b>'+b.toFixed(1)+'</b><span>基础分 → 对应概率表第 '+row+' 行</span></div>'+
+        '<div class="hint" style="margin-top:2px">性格均值 '+p.pad.toFixed(1)+'（职业 '+p.pro+' / 雄心 '+p.amb+' / 决心 '+p.det+'）− 4 + 设施 '+p.tf+'÷4 + 士气 '+p.mor+' 项 = '+b.toFixed(1)+'</div>'+
+        '<div class="odds">'+oddsHtml+'</div>'+
+        '<p class="hint">模拟该分数掷骰时最可能得到 <b>'+(odds.indexOf(best)+1)+'档（'+best+'%）</b>。仅含 性格 + 训练设施 + 士气，不含氛围、关系、队长、语言、经理支持、挂牌 −3 等修正，仅供参考。</p>'+
+      '</div>';
+  } else {
+    scoreHtml = '<div class="card"><h3>档位评分参考</h3><p class="hint">缺少隐藏性格属性或俱乐部设施数据，无法计算。</p></div>';
+  }
+
+  const afterNote = c >= 1 && c <= 4 ? '当前档位下 CA 最高到 <b>'+p.capCA+'</b>（PA '+p.pa+' × '+capPct+'%）。' : (c === 5 ? '无档位上限，CA 最高到 PA <b>'+p.pa+'</b>。' : '档位未定，待月度发展时掷骰。');
+  const kind = p.mine ? '我的球队' : '';
+  const posTxt = p.bestPos ? ' · 最佳 '+p.bestPos.code+' '+p.bestPosRating : '';
+
+  $('#drawer').innerHTML =
+    '<div class="drawer-head">'+
+      '<span class="avatar lg '+tierClass(c)+'">'+esc(avatarTxt(p))+'</span>'+
+      '<div style="min-width:0"><h2>'+esc(dispName(p))+'</h2>'+
+      (altName(p) ? '<div class="p-alt" style="font-size:12.5px;margin-top:1px" title="英文名">'+esc(altName(p))+'</div>' : '')+
+      '<div class="p-sub">'+esc(p.c||'—')+' · '+(p.a>0?p.a+' 岁':'年龄未知')+' · '+esc(p.p||'位置未知')+posTxt+(kind?' · '+kind:'')+'</div></div>'+
+      '<button class="xbtn" id="drawerClose" title="关闭">×</button>'+
+    '</div>'+
+    '<div class="drawer-body">'+
+      '<div class="tier-hero '+tierClass(c)+'">'+
+        '<div class="hero-top"><span class="kicker">隐藏档位</span><span class="tier-big">'+(c===0?'未定档':c+'档')+'</span>'+
+        '<span class="tier-cap-txt">'+(c>=1?'CA 上限 = PA × '+capPct+'%'+(p.capCA!=null?' = '+p.capCA:'') : '尚未掷骰')+'</span></div>'+
+        '<div class="ladder">'+ladder+'</div>'+
+        '<p class="tier-desc">'+desc+' '+afterNote+'</p>'+
+      '</div>'+
+      '<div class="card '+tierClass(c)+'">'+
+        '<h3>CA 在 PA 中的位置</h3>'+
+        '<div class="track">'+
+          '<div class="track-bar"><i style="width:'+caPct.toFixed(1)+'%;background:var(--tc)"></i></div>'+ticks+capFlag+bubble+
+          '<span class="axis lo">0</span><span class="axis hi">PA '+(p.pa>0?p.pa:'—')+'</span>'+
+        '</div>'+
+        '<div class="kv-grid" style="margin-top:6px">'+
+          kv('当前 CA', p.ca)+
+          kv('档位上限 CA', p.capCA!=null?p.capCA:'—')+
+          kv('潜在能力 PA', p.pa>0?p.pa:'—')+
+          kv('距档位上限', gapText(p.gap))+
+          kv('距 PA', p.pa>0 ? gapText(p.pa - p.ca) : '—')+
+          kv('已兑现 PA', p.pa>0?pctTxt(p.ratio):'—')+
+        '</div>'+
+      '</div>'+
+      attrScoreCard(p)+
+      xpCard(p)+
+      posCard(p)+
+      valueCard(p)+
+      '<div class="card">'+
+        '<h3>球员信息</h3>'+
+        '<div class="kv-grid">'+
+          kv('年龄', p.a>0?p.a:'—', '岁')+
+          kv('位置', esc(p.p||'—'))+
+          kv('士气', p.mor?p.mor:'—', '/20')+
+          kv('职业素养', attrVal(p.pro))+
+          kv('雄心', attrVal(p.amb))+
+          kv('决心', attrVal(p.det))+
+          kv('领导力', attrVal(p.ldr))+
+          kv('训练设施', p.tf?p.tf:'—', '/20')+
+          kv('俱乐部声望', p.crep?fmt(p.crep):'—')+
+        '</div>'+
+      '</div>'+
+      scoreHtml+
+      '<div class="note"><b>怎样改变档位？</b><br>'+
+        '• <b>替换式重掷</b>：新合同<b>生效日</b>、转会/租借、换帅（全队）、训练设施变化（全队）；每月首次发展时若档位为 0 也会掷骰。<br>'+
+        '• <b>只降不升</b>：被挂牌、擅自离队、14 天以上伤病/禁赛、事件导致性格变化——取旧档与新掷中的较小值，所以别随便把苗子挂牌。<br>'+
+        '• 已获得的 CA 不会因降档而减少；升到更高档后可继续往上长。<br>'+
+        '• 训练设施 ≥17 时存在“突破”：设施 17+、职业素养 15+、PA 180+ 的球员每月都可突破上限；其他球员按职业素养有小概率获得一个月的临时抬升（档位字节本身不变）。</div>'+
+    '</div>';
+
+  $('#drawer').classList.add('show');
+  $('#drawer').setAttribute('aria-hidden', 'false');
+  const bd = $('#drawerBackdrop');
+  bd.classList.remove('hidden');
+  requestAnimationFrame(() => bd.classList.add('show'));
+  $('#drawerClose').addEventListener('click', closeDrawer);
+}
+function attrVal(v, max=20){
+  if(!v) return '<span class="muted">—</span>';
+  return v + '<small>/'+max+'</small>';
+}
+function closeDrawer(){
+  drawerUid = null;
+  $('#drawer').classList.remove('show');
+  $('#drawer').setAttribute('aria-hidden', 'true');
+  const bd = $('#drawerBackdrop');
+  bd.classList.remove('show');
+  setTimeout(() => bd.classList.add('hidden'), 200);
+}
+
+/* =====================================================================
+   初始化
+   ===================================================================== */
+async function initSaves(){
+  try{
+    const r = await fetch('/api/saves').then(r => r.json());
+    S.saves = r.saves || [];
+    const sel = $('#saveSelect');
+    sel.innerHTML = S.saves.map(s =>
+      '<option value="'+esc(s.name)+'">'+esc(s.name)+(s.backup?'（备份）':'')+'</option>'
+    ).join('');
+    let pick = null;
+    try{ pick = localStorage.getItem('fm27tv.save'); }catch(e){}
+    if(!pick || !S.saves.some(s => s.name === pick)){
+      const first = S.saves.find(s => !s.backup) || S.saves[0];
+      pick = first ? first.name : null;
+    }
+    if(pick) sel.value = pick;
+    return pick;
+  }catch(e){ console.error(e); return null; }
+}
+function bindGlobal(){
+  $('#nav').addEventListener('click', e => {
+    const btn = e.target.closest('.nav-btn'); if(!btn) return;
+    switchPage(btn.dataset.page);
+  });
+  $('#refreshBtn').addEventListener('click', () => loadData($('#saveSelect').value || S.saveName, true));
+  $('#saveSelect').addEventListener('change', e => loadData(e.target.value, false));
+  $('#loadCancel').addEventListener('click', () => showLoading(false));
+  $('#drawerBackdrop').addEventListener('click', closeDrawer);
+  document.addEventListener('keydown', e => { if(e.key === 'Escape') closeDrawer(); });
+}
+// 打包为 exe 时提供“退出程序”入口（exe 无控制台窗口，需要有地方关掉后台服务）
+async function checkFrozen(){
+  try{
+    const st = await fetch('/api/status').then(r => r.json());
+    if(!st || !st.frozen) return;
+    const wrap = $('#appExitWrap');
+    if(!wrap || wrap.dataset.built) return;
+    wrap.dataset.built = '1';
+    wrap.innerHTML = '<button class="side-exit" id="exitBtn" title="关闭本地服务">退出程序</button>';
+    $('#exitBtn').addEventListener('click', async () => {
+      if(!confirm('确定退出 FM27 球员工作台？\n退出后本地服务关闭，需要时再次双击 exe 即可重新启动。')) return;
+      try{ await fetch('/api/shutdown', {method:'POST'}); }catch(e){}
+      document.body.innerHTML = '<div style="height:100vh;display:flex;align-items:center;justify-content:center;font-family:\'Microsoft YaHei\',system-ui,sans-serif;color:#0f3d2e;background:#f3f6f4;font-size:15px">程序已退出，可以关闭此页面了。</div>';
+      setTimeout(() => { try{ window.close(); }catch(e){} }, 300);
+    });
+  }catch(e){ /* ignore */ }
+}
+async function init(){
+  bindGlobal();
+  checkFrozen();
+  if(window.__INLINE_DATA__){
+    S.data = window.__INLINE_DATA__;
+    S.saveName = S.data.save;
+    S.saves = [{name:S.data.save, backup:false}];
+    $('#saveSelect').innerHTML = '<option>'+esc(S.data.save)+'</option>';
+    prepare(S.data);
+    renderAllViews();
+    afterRenderRoute();
+    return;
+  }
+  if(location.protocol === 'file:'){
+    showLoading(true, '需要通过本地服务打开', '请双击文件夹里的“FM27球员工作台.exe”（或“启动档位查看器.bat”），它会启动本地服务并自动打开本页面。');
+    $('#loadElapsed').textContent = '直接双击 index.html 无法读取存档数据。';
+    $('#loadCancel').style.display = 'inline-flex';
+    return;
+  }
+  const pick = await initSaves();
+  await loadData(pick, false);
+}
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
