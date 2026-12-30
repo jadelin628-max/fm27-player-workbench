@@ -85,7 +85,8 @@ namespace FM27GrowthOverlay
         static int s_seenReady, s_errorsLogged, s_windowErrors, s_debugLines;
         static long s_windowStart;
         static float s_nextReask, s_nextPrune;
-        static bool s_cleanupPending, s_loggedFirstAttach;
+        static bool s_cleanupPending, s_loggedFirstAttach, s_loggedDiag;
+        static float s_firstTrackerAt;
 
         internal static bool Disabled;
         internal static bool DriverAlive;
@@ -485,6 +486,25 @@ namespace FM27GrowthOverlay
 
         internal static void SlowTick(float now)
         {
+            // One-time structural summary after trackers have existed for 10s (helps diagnose custom skins)
+            if (!s_loggedFirstAttach && !s_loggedDiag && s_trackers.Count >= 3)
+            {
+                if (s_firstTrackerAt <= 0f) s_firstTrackerAt = now;
+                else if (now - s_firstTrackerAt >= 10f)
+                {
+                    s_loggedDiag = true;
+                    int textOk = 0, created = 0, parented = 0;
+                    var samplePaths = new List<string>();
+                    foreach (var t in s_trackers.Values)
+                    {
+                        if (t.Text != null) textOk++;
+                        if (t.Label != null) created++;
+                        if (t.Label?.parent != null) parented++;
+                        if (samplePaths.Count < 4) samplePaths.Add($"{t.Mode}/{t.Kind}:{t.Path} text={(t.Text != null ? "yes" : "no")}");
+                    }
+                    Plugin.L.LogInfo($"[ui-diag] trackers={s_trackers.Count} withText={textOk} labelCreated={created} labelParented={parented} | {string.Join("; ", samplePaths)}");
+                }
+            }
             if (!s_loggedFirstAttach && !Disabled && S.Visible.Value)
             {
                 int att = 0;

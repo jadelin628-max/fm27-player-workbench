@@ -159,10 +159,10 @@ namespace FM27GrowthOverlay
         static bool TryReadSnapshot(long p, int kind, int id, out PlayerSnapshot snap)
         {
             snap = null;
-            int personAt = s_personAt[kind];
-            int len = personAt + 0x10;
+            // e.p stored in the index is B (start of db::ACTUAL_PLAYER). Read from p itself, not p - personAt!
+            int len = BlockLength;
             var b = new Span<byte>(s_mem + ChunkSize + BlockLength, len); // main thread only
-            if (!Read(p - personAt, b) || !IsPlayer(b, 0, kind, id)) return false;
+            if (!Read(p, b) || !IsPlayer(b, 0, kind, id)) return false;
 
             int ca = BitConverter.ToInt16(b.Slice(0x264));
             int pa = BitConverter.ToInt16(b.Slice(0x266));
