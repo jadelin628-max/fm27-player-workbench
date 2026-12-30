@@ -56,6 +56,7 @@ def get_data(save_name: str | None, force: bool, use_cn: bool = True) -> dict:
     with _parse_lock:
         cur = STATE["data"]
         if not force and cur is not None and (save_name is None or cur.get("save") == save_name):
+            cur["app_version"] = tier_core.APP_VERSION
             return _maybe_fill_cn(cur, use_cn)
 
         target_name = save_name
@@ -81,6 +82,7 @@ def get_data(save_name: str | None, force: bool, use_cn: bool = True) -> dict:
                 if src_mtime is not None and cached.get("save_mtime", 0) >= src_mtime:
                     STATE["data"] = cached
                     STATE["save"] = target_name
+                    cached["app_version"] = tier_core.APP_VERSION
                     return _maybe_fill_cn(cached, use_cn)
 
         STATE["parsing"] = True
@@ -128,7 +130,7 @@ def _maybe_fill_cn(data: dict, use_cn: bool) -> dict:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "FM27TierViewer/1.0"
+    server_version = "FM27PlayerWorkbench/1.0.0"
 
     def log_message(self, fmt, *args):  # 安静一点，只打印错误
         if len(args) >= 2 and str(args[1]).startswith(("4", "5")):
@@ -188,6 +190,7 @@ class Handler(BaseHTTPRequestHandler):
                     "error": STATE["error"],
                     "elapsed": round(now - STATE["started"], 1) if STATE["started"] and STATE["parsing"] else None,
                     "loaded_save": STATE["data"].get("save") if STATE["data"] else None,
+                    "app_version": tier_core.APP_VERSION,
                     "frozen": FROZEN,
                 })
             if path == "/api/data":

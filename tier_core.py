@@ -39,6 +39,7 @@ CACHE_FILE = WORK_DIR / "latest.json"
 CACHE_BACKUP = WORK_DIR / "latest.json.bak"
 
 DATA_SCHEMA = 6  # 2: 属性打分；3: 位置熟练度/合同/身价/赛季统计/最近一场；4: 中文名 cn；5: 梯队 sq；6: nid/并行读档
+APP_VERSION = "1.0.0"  # 与插件 Plugin.Version 及 GitHub Release 标签 v1.0.0 保持一致
 
 # fmsave TeamType 枚举名 → 前端使用的梯队标识
 TEAM_KINDS = {
@@ -1060,6 +1061,7 @@ def parse_save(save_name: str | None = None, progress=None, use_cn: bool = True)
 
         data = {
             "schema": DATA_SCHEMA,
+            "app_version": APP_VERSION,
             "save": name,
             "save_dir": str(save_dir()),
             "save_mtime": src.stat().st_mtime,

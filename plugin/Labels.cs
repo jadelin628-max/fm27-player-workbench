@@ -426,6 +426,7 @@ namespace FM27GrowthOverlay
             l.RemoveFromHierarchy();
             if (flow) host.Insert(host.IndexOf(anchor) + 1, l); else host.Add(l);
             Place(l, placement, t.Mode);
+            UiFont.Apply(l, t.Mode == Mode.Header ? 13f : 12f);
             if (flow)
             {
                 // Narrow fixed-height star columns otherwise wrap the text or clip it past the cell edge.
@@ -455,7 +456,9 @@ namespace FM27GrowthOverlay
             l.style.borderTopRightRadius = new StyleLength(3f);
             l.style.borderBottomLeftRadius = new StyleLength(3f);
             l.style.borderBottomRightRadius = new StyleLength(3f);
-            l.style.backgroundColor = new StyleColor(new Color(0.05f, 0.08f, 0.13f, 0.72f));
+            l.style.backgroundColor = new StyleColor(new Color(0.10f, 0.17f, 0.28f, 0.88f));
+            l.style.color = new StyleColor(new Color(0.94f, 0.97f, 1f, 1f));
+            UiFont.Apply(l, mode == Mode.Header ? 13f : 12f);
             l.style.display = new StyleEnum<DisplayStyle>(DisplayStyle.None);
 
             s_byLabel[l.Pointer] = null; // placeholder so key exists; filled on attach in Apply
@@ -511,10 +514,14 @@ namespace FM27GrowthOverlay
             if (show)
             {
                 t.Label.text = t.Text;
+                UiFont.Apply(t.Label, t.Mode == Mode.Header ? 13f : 12f);
                 if (S.ColorByGrade.Value && t.ColorHex != null && ColorUtility.TryParseHtmlString(t.ColorHex, out var col))
+                {
+                    col.a = 1f;
                     t.Label.style.color = new StyleColor(col);
+                }
                 else
-                    t.Label.style.color = new StyleColor(); // back to USS class default
+                    t.Label.style.color = new StyleColor(new Color(0.94f, 0.97f, 1f, 1f));
             }
             t.Label.style.display = new StyleEnum<DisplayStyle>(show ? DisplayStyle.Flex : DisplayStyle.None);
         }

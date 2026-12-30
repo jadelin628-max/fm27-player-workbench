@@ -13,7 +13,7 @@ FM27 的 BepInEx 插件：在游戏界面的 CA/PA 星星旁直接显示数值�
 ## 使用方法
 
 1. **前提**：游戏已安装 **BepInEx 6 IL2CPP**，并至少完整启动过一次游戏以生成 `BepInEx/interop`。
-2. **安装**（也可从 GitHub Releases 直接下载现成的 `FM27GrowthOverlay.dll`）：
+2. **安装**（也可从 GitHub Releases 直接下载现成的 `FM27GrowthOverlay.dll`，版本与网页工作台统一为 **v1.0.0**，对应 Release 标签 `v1.0.0`）：
    - 源码编译：
      ```bash
      dotnet build plugin/FM27GrowthOverlay.csproj -c Release -p:GameDir="D://path//to//Football Manager 27"

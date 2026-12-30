@@ -59,8 +59,9 @@ namespace FM27GrowthOverlay
 
         static Label MakeLabel(string text, string colorHex, int size, bool wrap = true)
         {
-            var l = new Label(text);
+            var l = new Label(text) { name = "fm27-growth-text" };
             l.pickingMode = PickingMode.Ignore;
+            UiFont.Apply(l, size);
             l.style.color = new StyleColor(Hex(colorHex));
             l.style.fontSize = new StyleLength(size);
             l.style.whiteSpace = new StyleEnum<WhiteSpace>(wrap ? WhiteSpace.Normal : WhiteSpace.NoWrap);
@@ -111,6 +112,7 @@ namespace FM27GrowthOverlay
                     s_tip.Add(MakeLabel(l.Text, l.ColorHex, l.FontSize, true));
 
                 root.Add(s_tip);
+                UiFont.ApplyAllIn(s_tip);
                 PlaceNear(s_tip, root, near.worldBound);
             }
             catch (Exception e)
@@ -188,8 +190,9 @@ namespace FM27GrowthOverlay
             string who = string.IsNullOrEmpty(s.PlayerName) ? $"球员（内存记录）" : s.PlayerName;
             if (!string.IsNullOrEmpty(s.ClubName)) who += " · " + s.ClubName;
             if (s_winTitle != null)
-                s_winTitle.text = $"成长与属性分公式详情 — {who}   (CA {s.Ca} / PA {s.Pa})";
+                s_winTitle.text = $"成长与属性分公式详情 v{Plugin.Version} — {who}   (CA {s.Ca} / PA {s.Pa})";
             FillLines(s_winBody, DetailReport.BuildWindow(s));
+            UiFont.ApplyAllIn(s_win);
         }
 
         static void EnsureWindow(PlayerSnapshot snap)
