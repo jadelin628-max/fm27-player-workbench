@@ -14,7 +14,7 @@ namespace FM27GrowthOverlay
     public class Plugin : BasePlugin
     {
         public const string Guid = "com.jadelin628.fm27growth";
-        public const string Version = "1.0.2";
+        public const string Version = "1.1.0";
 
         internal static ManualLogSource L;
         internal static Settings S;
@@ -30,7 +30,7 @@ namespace FM27GrowthOverlay
             TryPatch(harmony, typeof(StarPatches), "number/tier labels on stars");
             TryPatch(harmony, typeof(ExpectPatches), "labels in star cells and player header");
             TryPatch(harmony, typeof(RebindPatch), "labels in scrolled lists");
-            L.LogInfo($"FM27 Growth Overlay {Version} loaded. Toggle key: {S.ToggleKey.Value}. Hot-reload config file or press toggle key.");
+            L.LogInfo($"FM27 Growth Overlay {Version} loaded. Toggle key: {S.ToggleKey.Value}, detail window key: {S.DetailToggleKey.Value}, click label for formulas.");
             Memory.Warmup();
         }
 
@@ -43,14 +43,16 @@ namespace FM27GrowthOverlay
 
     internal sealed class Settings
     {
-        public readonly ConfigEntry<bool> Visible, ShowCurrentAbility, ShowPotentialAbility, ShowScore, ColorByGrade, UseSeasonXpForOwnPlayers, Debug;
-        public readonly ConfigEntry<string> ToggleKey, LabelClasses, HeaderClasses, Placement;
+        public readonly ConfigEntry<bool> Visible, ShowCurrentAbility, ShowPotentialAbility, ShowScore, ColorByGrade, UseSeasonXpForOwnPlayers, Debug, HoverTooltip;
+        public readonly ConfigEntry<string> ToggleKey, DetailToggleKey, LabelClasses, HeaderClasses, Placement;
         public readonly ConfigEntry<int> ScenarioPoints, Facilities, FallbackAge;
 
         public Settings(ConfigFile c)
         {
             Visible = c.Bind("General", "Visible", true, "Show labels (F8 toggles and remembers).");
-            ToggleKey = c.Bind("General", "ToggleKey", "F8", "Unity InputSystem key name (F8, F10, Backquote...). F7 is used by Heffem Academy, F9 by Ability Numbers.");
+            ToggleKey = c.Bind("General", "ToggleKey", "F8", "Unity InputSystem key name (F8, F11, Backquote...). F7 is used by Heffem Academy, F9 by Ability Numbers.");
+            DetailToggleKey = c.Bind("Detail", "DetailToggleKey", "F10", "Key that opens/closes the full formula & growth detail window for the player currently on screen.");
+            HoverTooltip = c.Bind("Detail", "HoverTooltip", true, "Hovering an injected CA/PA/header label shows a floating summary of formulas (click the label for the full window).");
             ShowCurrentAbility = c.Bind("General", "ShowOnCurrentStars", true, "Next to Current Ability stars: \"CA · X档\".");
             ShowPotentialAbility = c.Bind("General", "ShowOnPotentialStars", true, "Next to Potential Ability stars: \"顶X · 成长评级\".");
             ShowScore = c.Bind("General", "ShowAttributeScore", true, "Include attribute score (v20261225, non-GK) in header label.");
@@ -75,8 +77,8 @@ namespace FM27GrowthOverlay
         public Driver(IntPtr ptr) : base(ptr) { }
 
         float _nextSlowTick;
-        string _keyName;
-        Key _key = Key.None;
+        string _keyName, _detailKeyName, _escKeyName;
+        Key _key = Key.None, _detailKey = Key.None, _escKey = Key.None;
         bool _legacyInputBroken;
 
         void Update()
@@ -109,30 +111,40 @@ namespace FM27GrowthOverlay
                 Labels.ApplyAll();
                 Plugin.L.LogInfo($"Labels {(Plugin.S.Visible.Value ? "shown" : "hidden")} | {Labels.StatusSummary()}");
             }
+            if (KeyPressed(Plugin.S.DetailToggleKey.Value, ref _detailKeyName, ref _detailKey, "DetailToggleKey"))
+                DetailOverlay.ToggleWindowForCurrent();
+            if (DetailOverlay.IsWindowOpen
+                && !string.Equals(Plugin.S.DetailToggleKey.Value?.Trim(), "Escape", StringComparison.OrdinalIgnoreCase)
+                && KeyPressed("Escape", ref _escKeyName, ref _escKey, "Escape"))
+                DetailOverlay.CloseWindow();
+
             Labels.ProcessPending();
+            DetailOverlay.Tick();
             if (slow) Labels.SlowTick(now);
         }
 
-        bool ToggleKeyPressed()
+        bool ToggleKeyPressed() => KeyPressed(Plugin.S.ToggleKey.Value, ref _keyName, ref _key, "ToggleKey");
+
+        bool KeyPressed(string rawName, ref string keyNameField, ref Key keyField, string label)
         {
-            var name = Plugin.S.ToggleKey.Value?.Trim();
-            if (name != _keyName)
+            var name = rawName?.Trim();
+            if (name != keyNameField)
             {
-                _keyName = name;
-                _key = Enum.TryParse<Key>(name, true, out var k) ? k : Key.None;
-                if (!string.IsNullOrEmpty(name) && _key == Key.None) Plugin.L.LogWarning($"Unknown ToggleKey '{name}'.");
+                keyNameField = name;
+                keyField = Enum.TryParse<Key>(name, true, out var k) ? k : Key.None;
+                if (!string.IsNullOrEmpty(name) && keyField == Key.None) Plugin.L.LogWarning($"Unknown {label} '{name}'.");
             }
-            if (_key == Key.None) return false;
+            if (keyField == Key.None) return false;
 
             var kb = Keyboard.current;
             if (kb != null)
             {
-                try { return kb[_key].wasPressedThisFrame; }
-                catch (Exception e) { Plugin.L.LogWarning($"ToggleKey '{_keyName}' not usable, hotkey off: {e.Message}"); _key = Key.None; return false; }
+                try { return kb[keyField].wasPressedThisFrame; }
+                catch (Exception e) { Plugin.L.LogWarning($"{label} '{keyNameField}' not usable, hotkey off: {e.Message}"); keyField = Key.None; return false; }
             }
 
             if (_legacyInputBroken) return false;
-            try { return Enum.TryParse<KeyCode>(_keyName, true, out var code) && Input.GetKeyDown(code); }
+            try { return Enum.TryParse<KeyCode>(keyNameField, true, out var code) && Input.GetKeyDown(code); }
             catch (Exception) { _legacyInputBroken = true; return false; }
         }
     }

@@ -18,11 +18,17 @@ namespace FM27GrowthOverlay
         public int? CharCap;
         public double PBr, Ca12, D12, Ca24, D24, XpPoints;
         public bool EliteBypass;
+        // Extra intermediates for in-game formula breakdown (do not affect Estimate results)
+        public double CapPct;           // hard cap ratio in percent (e.g. 85.0, or expected % when tier==0)
+        public int? RollScore;
+        public int[] RollOdds;          // non-null when tier==0 and roll score exists: 5 weights summing to 100
+        public double Headroom, ProMultVal, AmbMultVal, Tm, BaseMonthlyNow, Prob19to20;
+        public bool CharBrake;
     }
 
     public static class GrowthModel
     {
-        static readonly double[] CapByTier = { 0, 0.70, 0.75, 0.85, 0.95, 1.00 };
+        public static readonly double[] CapByTier = { 0, 0.70, 0.75, 0.85, 0.95, 1.00 };
 
         static readonly int[][] Odds =
         {
@@ -116,6 +122,17 @@ namespace FM27GrowthOverlay
             return raw * headroom * ProMult(pro) * AmbMult(amb) * tm;
         }
 
+        public static GrowthResult EstimateWithXp(GrowthInput inp, double xpPoints)
+        {
+            if (inp == null) return null;
+            var c = new GrowthInput
+            {
+                Ca = inp.Ca, Pa = inp.Pa, Tier = inp.Tier, Age = inp.Age, Pro = inp.Pro, Amb = inp.Amb,
+                Det = inp.Det, Morale = inp.Morale, Facilities = inp.Facilities, XpPoints = xpPoints,
+            };
+            return Estimate(c);
+        }
+
         public static GrowthResult Estimate(GrowthInput inp)
         {
             int ca0 = inp.Ca, pa = inp.Pa, age0 = inp.Age, pro = inp.Pro, amb = inp.Amb, det = inp.Det, tf = inp.Facilities;
@@ -124,6 +141,8 @@ namespace FM27GrowthOverlay
 
             int hardCap;
             double capPct;
+            int? rollScore = null;
+            int[] rollOdds = null;
             if (tier >= 1)
             {
                 capPct = CapByTier[tier];
@@ -132,11 +151,13 @@ namespace FM27GrowthOverlay
             else
             {
                 int? rs = RollScore(pro, amb, det, tf, inp.Morale);
+                rollScore = rs;
                 double expPct = 0.88;
                 if (rs.HasValue)
                 {
                     expPct = 0;
                     int[] row = Odds[rs.Value];
+                    rollOdds = row;
                     for (int k = 0; k < 5; k++) expPct += row[k] / 100.0 * CapByTier[k + 1];
                 }
                 capPct = expPct;
@@ -222,11 +243,29 @@ namespace FM27GrowthOverlay
             else if (roomPa < 6) reason = "pa";
             else reason = "pace";
 
+            double headroom0 = Clamp(Math.Pow((pa - ca0) / 60.0, 0.4), 0.12, 1.0);
+            double effPts0 = xpPts;
+            if (age0 <= 18) effPts0 = Math.Max(xpPts, FreeBandPts(age0, pro));
+            else if (age0 < 21)
+            {
+                double fb0 = FreeBandPts(18, pro);
+                effPts0 = xpPts * (1 - (det > 0 ? det / 20.0 : 0.5)) + Math.Max(xpPts, fb0) * (det > 0 ? det / 20.0 : 0.5);
+            }
+            double raw0 = age0 <= 18
+                ? Lerp(effPts0, U18PtsCurve) * Lerp(age0, U18AgeFactor)
+                : Lerp(effPts0, Adult21PtsCurve) * Lerp(age0, AgeSpeedFactor);
+            double pm0 = ProMult(pro), am0 = AmbMult(amb), tm0 = 0.94 + 0.012 * (tier >= 1 ? tier : 3);
+
             return new GrowthResult
             {
                 Grade = grade, Reason = reason, HardCap = hardCap, EffCap = effCap, Room = room, RoomPa = roomPa,
                 CharCap = charBrake ? (int?)charCap : null, PBr = pbr * 100.0, EliteBypass = eliteBypass,
                 Ca12 = Math.Round(ca12, 1), D12 = d12, Ca24 = Math.Round(ca24, 1), D24 = d24, XpPoints = xpPts,
+                CapPct = Math.Round(capPct * 1000.0) / 10.0, RollScore = rollScore, RollOdds = rollOdds,
+                Headroom = headroom0, ProMultVal = pm0, AmbMultVal = am0, Tm = tm0,
+                BaseMonthlyNow = raw0 * headroom0 * pm0 * am0 * tm0,
+                Prob19to20 = (age0 >= 19 && age0 < 21) ? (det > 0 ? det / 20.0 : 0.5) : 0.0,
+                CharBrake = charBrake,
             };
         }
     }

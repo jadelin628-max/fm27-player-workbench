@@ -77,6 +77,8 @@ namespace FM27GrowthOverlay
         struct Pending { public VisualElement Element; public bool IsStar, Bound, Reask, Rebind; }
 
         static readonly Dictionary<IntPtr, Tracker> s_trackers = new();
+        static readonly Dictionary<IntPtr, Tracker> s_byLabel = new();
+        static readonly HashSet<string> s_unclassified = new();
         static readonly Dictionary<ulong, IntPtr> s_scopeOwners = new();
         static readonly Dictionary<IntPtr, Pending> s_pending = new();
         static readonly Dictionary<IntPtr, VisualElement> s_pendingRows = new();
@@ -121,6 +123,7 @@ namespace FM27GrowthOverlay
             s_cleanupPending = false;
             foreach (var t in s_trackers.Values) { try { t.Label?.RemoveFromHierarchy(); UnbindScope(t); } catch { } }
             s_trackers.Clear();
+            s_byLabel.Clear();
             s_pending.Clear();
             s_pendingRows.Clear();
         }
@@ -317,7 +320,7 @@ namespace FM27GrowthOverlay
             kind = AbilityKind.None;
             person = 0;
             if (!t.HasScope) return false;
-            return Resolve(b, t.ScopeKey, t.Mode == Mode.Stars, out kind, out person);
+            return Resolve(b, t.ScopeKey, t.Mode == Mode.Stars, out kind, out person, t.Path);
         }
 
         static void BindScope(Tracker t)
@@ -348,7 +351,7 @@ namespace FM27GrowthOverlay
             catch (Exception e) { ReportError("scope", e); }
         }
 
-        static bool Resolve(Bindings b, Bindings.Key key, bool needKind, out AbilityKind kind, out int person)
+        static bool Resolve(Bindings b, Bindings.Key key, bool needKind, out AbilityKind kind, out int person, string tPath = null)
         {
             kind = AbilityKind.None;
             person = 0;
@@ -362,7 +365,21 @@ namespace FM27GrowthOverlay
                     if (needKind)
                     {
                         kind = Logic.Classify(s_names);
-                        if (kind == AbilityKind.None) return false;
+                        string dbg = null;
+                        if (kind == AbilityKind.None)
+                        {
+                            // Fallbacks for skins that bind stars to short custom node names: check full debug path & bound path
+                            dbg = SafePath(b, key);
+                            var extra = new List<string>(s_names) { dbg, tPath };
+                            kind = Logic.Classify(extra);
+                        }
+                        if (kind == AbilityKind.None)
+                        {
+                            string sig = SafePath(b, key) + "|" + string.Join(">", s_names);
+                            if (s_unclassified.Add(sig) && s_unclassified.Count <= 40)
+                                Plugin.L.LogInfo($"[ui-classify] unclassified star scope path='{SafePath(b, key)}' tPath='{tPath}' nodes=[{string.Join(", ", s_names)}]");
+                            return false;
+                        }
                     }
                     person = PersonId(r);
                     return person != 0;
@@ -387,7 +404,7 @@ namespace FM27GrowthOverlay
         internal static void Release(IntPtr sourcePtr)
         {
             if (!s_trackers.Remove(sourcePtr, out var t)) return;
-            t.Label?.RemoveFromHierarchy();
+            if (t.Label != null) { s_byLabel.Remove(t.Label.Pointer); t.Label.RemoveFromHierarchy(); }
             UnbindScope(t);
         }
 
@@ -409,6 +426,12 @@ namespace FM27GrowthOverlay
             l.RemoveFromHierarchy();
             if (flow) host.Insert(host.IndexOf(anchor) + 1, l); else host.Add(l);
             Place(l, placement, t.Mode);
+            if (flow)
+            {
+                // Narrow fixed-height star columns otherwise wrap the text or clip it past the cell edge.
+                host.style.overflow = new StyleEnum<Overflow>(Overflow.Visible);
+                host.style.flexWrap = new StyleEnum<Wrap>(Wrap.NoWrap);
+            }
             if (flow && t.Inline)
             {
                 host.style.flexDirection = new StyleEnum<FlexDirection>(FlexDirection.Row);
@@ -419,11 +442,38 @@ namespace FM27GrowthOverlay
         static Label CreateLabel(Mode mode)
         {
             var l = new Label { name = mode == Mode.Header ? "fm27-growth-header" : "fm27-growth-label" };
-            l.pickingMode = PickingMode.Ignore;
+            l.pickingMode = PickingMode.Position;
             foreach (var c in Logic.SplitClasses(mode == Mode.Header ? S.HeaderClasses.Value : S.LabelClasses.Value)) l.AddToClassList(c);
             l.style.flexShrink = new StyleFloat(0f);
+            l.style.whiteSpace = new StyleEnum<WhiteSpace>(WhiteSpace.NoWrap);
             l.style.unityTextAlign = new StyleEnum<TextAnchor>(TextAnchor.MiddleLeft);
+            l.style.paddingLeft = new StyleLength(5f);
+            l.style.paddingRight = new StyleLength(5f);
+            l.style.paddingTop = new StyleLength(1f);
+            l.style.paddingBottom = new StyleLength(1f);
+            l.style.borderTopLeftRadius = new StyleLength(3f);
+            l.style.borderTopRightRadius = new StyleLength(3f);
+            l.style.borderBottomLeftRadius = new StyleLength(3f);
+            l.style.borderBottomRightRadius = new StyleLength(3f);
+            l.style.backgroundColor = new StyleColor(new Color(0.05f, 0.08f, 0.13f, 0.72f));
             l.style.display = new StyleEnum<DisplayStyle>(DisplayStyle.None);
+
+            s_byLabel[l.Pointer] = null; // placeholder so key exists; filled on attach in Apply
+            l.RegisterCallback<MouseEnterEvent>(new Action<MouseEnterEvent>(evt =>
+            {
+                if (!S.HoverTooltip.Value) return;
+                if (s_byLabel.TryGetValue(l.Pointer, out var t) && t != null && Memory.TryGetSnapshot(t.Person, out var s))
+                    DetailOverlay.ShowTooltip(s, l, t.Mode == Mode.Header ? "header" : (t.Kind == AbilityKind.Current ? "ca" : "pa"));
+            }));
+            l.RegisterCallback<MouseLeaveEvent>(new Action<MouseLeaveEvent>(evt => DetailOverlay.HideTooltip()));
+            l.RegisterCallback<ClickEvent>(new Action<ClickEvent>(evt =>
+            {
+                if (s_byLabel.TryGetValue(l.Pointer, out var t) && t != null && Memory.TryGetSnapshot(t.Person, out var s))
+                {
+                    DetailOverlay.OpenWindow(s, t.Person);
+                    evt.StopPropagation();
+                }
+            }));
             return l;
         }
 
@@ -455,6 +505,7 @@ namespace FM27GrowthOverlay
         static void Apply(Tracker t)
         {
             if (t.Label == null) return;
+            s_byLabel[t.Label.Pointer] = t;
             bool show = !Disabled && S.Visible.Value && t.Text != null &&
                         (t.Mode == Mode.Header || (t.Kind == AbilityKind.Current ? S.ShowCurrentAbility.Value : S.ShowPotentialAbility.Value));
             if (show)
@@ -475,8 +526,10 @@ namespace FM27GrowthOverlay
 
         internal static void ReapplyAll()
         {
+            DetailOverlay.HideTooltip();
             foreach (var t in s_trackers.Values)
             {
+                if (t.Label != null) s_byLabel.Remove(t.Label.Pointer);
                 t.Label?.RemoveFromHierarchy();
                 t.Label = null;
                 t.Text = null;
@@ -484,25 +537,43 @@ namespace FM27GrowthOverlay
             }
         }
 
+        internal static VisualElement FindLiveRoot()
+        {
+            foreach (var t in s_trackers.Values)
+                if (t.Label?.panel != null && t.Label.panel.visualTree != null)
+                    return t.Label.panel.visualTree;
+            return null;
+        }
+
+        internal static int MostRelevantPerson()
+        {
+            foreach (var t in s_trackers.Values)
+                if (t.Mode == Mode.Header && t.Label?.panel != null && t.Person != 0) return t.Person;
+            foreach (var t in s_trackers.Values)
+                if (t.Label?.panel != null && t.Person != 0) return t.Person;
+            return 0;
+        }
+
         internal static void SlowTick(float now)
         {
-            // One-time structural summary after trackers have existed for 10s (helps diagnose custom skins)
-            if (!s_loggedFirstAttach && !s_loggedDiag && s_trackers.Count >= 3)
+            // Periodic structural summary by ability kind (helps verify CA labels specifically with custom skins)
+            if (!s_loggedDiag && s_trackers.Count >= 1)
             {
                 if (s_firstTrackerAt <= 0f) s_firstTrackerAt = now;
-                else if (now - s_firstTrackerAt >= 10f)
+                else if (now - s_firstTrackerAt >= 12f)
                 {
                     s_loggedDiag = true;
-                    int textOk = 0, created = 0, parented = 0;
+                    int ca = 0, caAtt = 0, pa = 0, paAtt = 0, hd = 0, hdAtt = 0;
                     var samplePaths = new List<string>();
                     foreach (var t in s_trackers.Values)
                     {
-                        if (t.Text != null) textOk++;
-                        if (t.Label != null) created++;
-                        if (t.Label?.parent != null) parented++;
-                        if (samplePaths.Count < 4) samplePaths.Add($"{t.Mode}/{t.Kind}:{t.Path} text={(t.Text != null ? "yes" : "no")}");
+                        bool att = t.Label?.panel != null && t.Label.text.Length > 0;
+                        if (t.Mode == Mode.Header) { hd++; if (att) hdAtt++; }
+                        else if (t.Kind == AbilityKind.Current) { ca++; if (att) caAtt++; }
+                        else if (t.Kind == AbilityKind.Potential) { pa++; if (att) paAtt++; }
+                        if (samplePaths.Count < 8) samplePaths.Add($"{t.Mode}/{t.Kind}:text={(t.Text != null ? "y" : "n")}");
                     }
-                    Plugin.L.LogInfo($"[ui-diag] trackers={s_trackers.Count} withText={textOk} labelCreated={created} labelParented={parented} | {string.Join("; ", samplePaths)}");
+                    Plugin.L.LogInfo($"[ui-diag] CA={ca}(vis={caAtt}) PA={pa}(vis={paAtt}) Header={hd}(vis={hdAtt}) unclassifiedFails={s_unclassified.Count} | {string.Join("; ", samplePaths)}");
                 }
             }
             if (!s_loggedFirstAttach && !Disabled && S.Visible.Value)

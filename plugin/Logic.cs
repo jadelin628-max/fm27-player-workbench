@@ -61,13 +61,36 @@ namespace FM27GrowthOverlay
         // and "...AbilityInfo" count.
         static readonly Regex s_abilityNode = new Regex(@"(current|potential)ability(starrange|info)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static readonly Regex s_abilityStars = new Regex(@"(current|potential)ability(stars|value)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static readonly Regex s_abilityAny = new Regex(@"(current|potential)ability",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         public static AbilityKind Classify(IEnumerable<string> nodeNamesLeafFirst)
         {
-            foreach (var name in nodeNamesLeafFirst)
+            if (nodeNamesLeafFirst == null) return AbilityKind.None;
+            var names = new List<string>(nodeNamesLeafFirst);
+            // 1) strictest: ...CurrentAbilityStarRange / ...CurrentAbilityInfo / ...PotentialAbilityStarRange
+            foreach (var name in names)
             {
                 if (string.IsNullOrEmpty(name)) continue;
                 var m = s_abilityNode.Match(name);
+                if (m.Success)
+                    return m.Groups[1].Value.Equals("current", StringComparison.OrdinalIgnoreCase) ? AbilityKind.Current : AbilityKind.Potential;
+            }
+            // 2) ...CurrentAbilityStars / ...CurrentAbilityValue (excluding role-ability stars, which are not player CA/PA)
+            foreach (var name in names)
+            {
+                if (string.IsNullOrEmpty(name) || name.IndexOf("role", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                var m = s_abilityStars.Match(name);
+                if (m.Success)
+                    return m.Groups[1].Value.Equals("current", StringComparison.OrdinalIgnoreCase) ? AbilityKind.Current : AbilityKind.Potential;
+            }
+            // 3) last resort: plain currentability / potentialability (custom skins sometimes bind stars straight to the ability node)
+            foreach (var name in names)
+            {
+                if (string.IsNullOrEmpty(name) || name.IndexOf("role", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                var m = s_abilityAny.Match(name);
                 if (m.Success)
                     return m.Groups[1].Value.Equals("current", StringComparison.OrdinalIgnoreCase) ? AbilityKind.Current : AbilityKind.Potential;
             }
@@ -82,9 +105,9 @@ namespace FM27GrowthOverlay
 
         static string F1(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
 
-        // Star label next to CA: "83 · 5档" (or "83 · 未定")
+        // Star label next to CA: compact "83·5档" so it fits narrow table columns (no-wrap + overflow visible)
         public static string FormatCaStar(int ca, int tier) =>
-            ca.ToString(CultureInfo.InvariantCulture) + " · " + (tier is >= 1 and <= 5 ? tier + "档" : "未定");
+            ca.ToString(CultureInfo.InvariantCulture) + "·" + (tier is >= 1 and <= 5 ? tier + "档" : "未定");
 
         // Star label next to PA: "顶116 · A" (effCap capped by hard/char cap, grade by 24m gain)
         public static string FormatPaStar(GrowthResult g, int tier)

@@ -31,7 +31,9 @@ namespace FM27GrowthOverlay
         public int[] Pos, Sa;
         public int Age, Facilities;
         public double XpPoints;
-        public bool AgeFromCache, XpFromSeason, FacilitiesFromCache;
+        public bool AgeFromCache, XpFromSeason, FacilitiesFromCache, CacheMatched, XpNonComp;
+        public string PlayerName = "", ClubName = "", XpNote = "";
+        public GrowthInput GrowthInput; // exact input used for Estimate (for multi-scenario comparison)
         public double Score = -1;
         public GrowthResult Growth;
     }
@@ -201,23 +203,33 @@ namespace FM27GrowthOverlay
             var cache = s_cache;
             if (cache != null && cache.TryMatchPlayer(ca, pa, s.Pro, s.Amb, s.Tier, s.Sa, s.Pos, out var cp))
             {
+                s.CacheMatched = true;
+                s.PlayerName = cp.Name ?? "";
+                s.ClubName = cp.ClubName ?? "";
                 if (cp.Age > 0) { s.Age = cp.Age; s.AgeFromCache = true; }
                 s.Facilities = cache.FacilitiesFor(cp.Cu, s.Facilities);
                 s.FacilitiesFromCache = true;
+                if (cp.HasSs && cp.Nc != 0) s.XpNonComp = true;
                 if (cfg.UseSeasonXpForOwnPlayers.Value)
                 {
                     var m = cache.MonthlyXp(cp);
                     if (m.HasValue) { s.XpPoints = m.Value; s.XpFromSeason = true; }
                 }
             }
+            s.XpNote = s.XpFromSeason
+                ? "本队本赛季月均比赛经验估算（赛季出场步数×赛事/赛果/对手系数×年龄系数÷赛季月数，来自工作台 latest.json）"
+                : (s.CacheMatched
+                    ? "未取到本队赛季出场经验，使用配置情景月经验分 ScenarioPoints（外队球员或赛季初出场少）"
+                    : "未匹配工作台 latest.json 缓存，使用配置默认年龄与情景月经验分（用工作台读取一次存档后可获得精确年龄）");
 
             s.Score = AttributeScore.ScoreOf(s.Sa, s.IsGk);
-            s.Growth = pa > 0 ? GrowthModel.Estimate(new GrowthInput
+            s.GrowthInput = pa > 0 ? new GrowthInput
             {
                 Ca = ca, Pa = pa, Tier = s.Tier, Age = s.Age,
                 Pro = s.Pro, Amb = s.Amb, Det = s.Det, Morale = s.Morale,
                 Facilities = s.Facilities, XpPoints = s.XpPoints,
-            }) : null;
+            } : null;
+            s.Growth = s.GrowthInput != null ? GrowthModel.Estimate(s.GrowthInput) : null;
             snap = s;
             return true;
         }

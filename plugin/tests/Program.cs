@@ -129,6 +129,18 @@ static class Program
         string hdr = Logic.FormatHeader(83, 146, 5, 212.5, anchorG, true);
         Console.WriteLine("Sample header: " + hdr);
         Check(Logic.FormatPaStar(anchorG, 5).StartsWith("顶"), "FormatPaStar format unexpected");
+        Check(Logic.Classify(new[] { "ca", "binding.CurrentAbilityValue" }) == AbilityKind.Current, "classify tier2 CA failed");
+        Check(Logic.Classify(new[] { "ca", "skin.customPotentialAbilityWidget" }) == AbilityKind.Potential, "classify tier3 PA failed");
+        Check(Logic.Classify(new[] { "x", "role.CurrentAbilityValue" }) == AbilityKind.None, "role value must not classify");
+        var sameXp = GrowthModel.EstimateWithXp(anchorG == null ? null : new GrowthInput { Ca = 57, Pa = 166, Tier = 5, Age = 17, Pro = 13, Amb = 11, Det = 12, Morale = 12, Facilities = 18, XpPoints = 125 }, 125);
+        Check(sameXp != null && Math.Abs(sameXp.D24 - anchorG.D24) < 1e-9 && sameXp.Grade == anchorG.Grade && sameXp.CapPct > 0, "EstimateWithXp parity failed");
+        var moreXp = GrowthModel.EstimateWithXp(new GrowthInput { Ca = 57, Pa = 166, Tier = 5, Age = 17, Pro = 13, Amb = 11, Det = 12, Morale = 12, Facilities = 18, XpPoints = 60 }, 125);
+        Check(moreXp.D24 > GrowthModel.Estimate(new GrowthInput { Ca = 57, Pa = 166, Tier = 5, Age = 17, Pro = 13, Amb = 11, Det = 12, Morale = 12, Facilities = 18, XpPoints = 60 }).D24, "higher XP must give >= gain");
+        double sumCheck = 0; for (int i = 0; i < AttributeScore.Weights.Length; i++) sumCheck += AttributeScore.ItemMax(i);
+        Check(Math.Abs(sumCheck - 374.5) < 1e-6, "ItemMax sum should be 374.5, got " + sumCheck);
+        Check(AttributeScore.ItemScore(0, 20) > AttributeScore.ItemScore(0, 10), "ItemScore monotonic");
+        Check(Logic.FormatCaStar(83, 5) == "83·5档" && Logic.FormatCaStar(80, 0) == "80·未定", "FormatCaStar format");
+        Console.WriteLine("New v1.1 logic/score/detail tests passed.");
 
         // Optional: smoke-test loading real work/latest.json for parse speed only (no personal data printed)
         string realCache = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "work", "latest.json"));

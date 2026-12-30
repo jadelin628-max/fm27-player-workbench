@@ -38,7 +38,7 @@ SNAPSHOT_DIR = APP_DIR / "snapshots"
 CACHE_FILE = WORK_DIR / "latest.json"
 CACHE_BACKUP = WORK_DIR / "latest.json.bak"
 
-DATA_SCHEMA = 5  # 2: 属性打分；3: 位置熟练度/合同/身价/赛季统计/最近一场；4: 中文名 cn；5: 梯队 sq
+DATA_SCHEMA = 6  # 2: 属性打分；3: 位置熟练度/合同/身价/赛季统计/最近一场；4: 中文名 cn；5: 梯队 sq；6: nid/并行读档
 
 # fmsave TeamType 枚举名 → 前端使用的梯队标识
 TEAM_KINDS = {
@@ -310,10 +310,472 @@ def _facilities_for(s, managed_uid: int | None) -> tuple[int | None, list[dict]]
 
 # --------------------------------------------------------------------------- 解析主流程
 
-def parse_save(save_name: str | None = None, progress=None) -> dict:
-    """解析存档，返回可直接 JSON 序列化的数据包（含全部球员的 CA/PA/档位）。"""
-    import fmsave  # 延迟导入，避免服务启动即加载
+# 统一球员行元组字段顺序（并行/串行两条读取路径共用）：
+# 0:uid 1:name 2:first 3:last 4:nation_id 5:second_nations 6:age 7:club_name 8:club_uid
+# 9:ca 10:pa 11:prc 12:tier 13:pos_str 14:gk 15:sa(23项) 16:pro 17:amb 18:det 19:ldr
+# 20:mor 21:crep 22:tv 23:wage 24:cs 25:ce 26:st 27:loan 28:team_id 29:posq 30:natural_positions
 
+_P_DEFAULTS_CACHE: list = []
+
+
+def _extract_player_row(p, tier_byte: int) -> tuple:
+    """把 fmsave Player 与对应记录的档位字节提取为纯 Python 元组（便于跨进程序列化）。"""
+    ab = p.ability
+    pers = p.personality
+    a = p.attributes
+    pos = list(getattr(p, "natural_positions", None) or ())
+    gk = 1 if "GK" in pos else 0
+    lf = _as_int(getattr(p, "left_foot", 0), 0)
+    rf = _as_int(getattr(p, "right_foot", 0), 0)
+    weaker = min(lf, rf) if (lf > 0 and rf > 0) else (lf or rf)
+    if a:
+        sa = [
+            _as_int(getattr(a, "pace", 0), 0),
+            _as_int(getattr(a, "acceleration", 0), 0),
+            _as_int(getattr(a, "stamina", 0), 0),
+            _as_int(getattr(a, "jumping_reach", 0), 0),
+            _as_int(getattr(pers, "pressure", 0), 0) if pers else 0,
+            _as_int(getattr(a, "anticipation", 0), 0),
+            _as_int(getattr(a, "concentration", 0), 0),
+            _as_int(getattr(a, "work_rate", 0), 0),
+            _as_int(getattr(a, "strength", 0), 0),
+            _as_int(getattr(a, "balance", 0), 0),
+            _as_int(getattr(a, "finishing", 0), 0),
+            _as_int(getattr(a, "dribbling", 0), 0),
+            _as_int(getattr(a, "consistency", 0), 0),
+            _as_int(getattr(a, "agility", 0), 0),
+            _as_int(getattr(a, "composure", 0), 0),
+            _as_int(getattr(a, "vision", 0), 0),
+            _as_int(getattr(a, "long_shots", 0), 0),
+            weaker,
+            _as_int(getattr(a, "determination", 0), 0),
+            _as_int(getattr(a, "decisions", 0), 0),
+            _as_int(getattr(a, "heading", 0), 0),
+            _as_int(getattr(a, "important_matches", 0), 0),
+            _as_int(getattr(a, "first_touch", 0), 0),
+        ]
+    else:
+        sa = [0] * len(SCORE_ATTR_NAMES)
+    contract = getattr(p, "contract", None)
+    c_start = getattr(contract, "start", None) if contract else None
+    c_end = getattr(contract, "end", None) if contract else None
+    wage = _as_int(getattr(contract, "wage", 0), 0) if contract else 0
+    squad_status = _enum_name(getattr(contract, "squad_status", None)) if contract else None
+    on_loan = 1 if (getattr(p, "on_loan", False) or (contract and getattr(contract, "on_loan", False))) else 0
+    pos_obj = getattr(p, "positions", None)
+    posq = [_as_int(getattr(pos_obj, k, 0), 0) for k in POSITION_KEYS] if pos_obj is not None else []
+    pa = ab.potential
+    return (
+        p.uid, p.name or "", getattr(p, "first_name", "") or "", getattr(p, "last_name", "") or "",
+        _as_int(getattr(p, "nation_id", 0), 0), tuple(_as_int(x, 0) for x in (getattr(p, "second_nation_ids", ()) or ())),
+        p.age if p.age is not None else -1, p.club_name or "", _as_int(p.club_uid, 0),
+        ab.current, pa if pa is not None else 0, ab.potential_range_code,
+        tier_byte if tier_byte in (0, 1, 2, 3, 4, 5) else -1,
+        "/".join(pos[:3]), gk, sa,
+        _as_int(getattr(pers, "professionalism", 0), 0) if pers else 0,
+        _as_int(getattr(pers, "ambition", 0), 0) if pers else 0,
+        _as_int(getattr(a, "determination", 0), 0) if a else 0,
+        _as_int(getattr(a, "leadership", 0), 0) if a else 0,
+        _as_int(p.raw_morale, 0), _as_int(p.club_reputation, 0), _as_int(getattr(p, "transfer_value", 0), 0),
+        wage, str(c_start) if c_start else None, str(c_end) if c_end else None,
+        squad_status, on_loan, _as_int(getattr(p, "team_id", 0), 0), posq, tuple(pos),
+    )
+
+
+def _meta_from_save(s) -> tuple:
+    """在打开的 fmsave 会话内读取经理俱乐部、训练设施、球队声望与梯队映射（轻量对象）。"""
+    try:
+        managed = s.managed_clubs()
+    except Exception:  # noqa: BLE001
+        managed = []
+    managed_rows = []
+    for c in managed:
+        managed_rows.append({
+            "uid": _as_int(getattr(c, "club_uid", 0)),
+            "name": getattr(c, "club_name", None) or getattr(c, "name", None) or "我的俱乐部",
+        })
+    managed_uid = managed_rows[0]["uid"] if managed_rows else None
+    facilities_value, facilities_rows = _facilities_for(s, managed_uid)
+    clubs = _safe_call(s.clubs, [])
+    facilities_map: dict[str, int] = {}
+    for row in facilities_rows:
+        uid = row.get("club_uid")
+        tf = row.get("training_facilities")
+        if isinstance(uid, int) and uid and isinstance(tf, (int, float)):
+            facilities_map[str(uid)] = int(tf)
+
+    team_kind: dict[int, str] = {}
+    club_rep: dict[int, int] = {}
+    for c in clubs:
+        uid = _as_int(getattr(c, "uid", 0), 0)
+        if uid:
+            club_rep[uid] = _as_int(getattr(c, "reputation", 0), 0)
+        if uid != managed_uid:
+            continue
+        for t in (getattr(c, "teams", None) or ()):
+            tid = int(getattr(t, "team_id", 0) or 0)
+            if tid:
+                tt = _enum_name(getattr(t, "team_type", None)) or ""
+                team_kind[tid] = TEAM_KINDS.get(tt, "other" if tt else "")
+    return (managed_rows, managed_uid, facilities_value, facilities_map, team_kind, club_rep)
+
+
+# ------------------------- 多进程并行读取（子进程入口函数必须位于模块顶层以便 pickle） -------------------------
+
+def _p_worker_init(cache_path: str) -> None:
+    import pickle
+
+    with open(cache_path, "rb") as fh:
+        _P_WORKER_CACHE["cache"] = pickle.load(fh)
+
+
+_P_WORKER_CACHE: dict = {}
+
+
+def _p_slice_worker(args):
+    """阶段 1：一个子进程解码一个球员分片，直接读 game_db[ro+7] 档位字节并返回 31 字段元组。"""
+    copy_path, idx, k = args
+    import warnings
+
+    import fmsave
+    from fmsave._save import (
+        GAME_DB_SECTION,
+        PersonBlockLayout,
+        ContractLayout,
+        find_layout,
+        window_end,
+        FM27_27_1_1_BUILD,
+        FM27_27_2_0_BUILD,
+        FM27_27_2_1_BUILD,
+    )
+    from fmsave.readers.players import build_player_decoder
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with fmsave.open(copy_path) as s:
+            s._context._cache.update(_P_WORKER_CACHE["cache"])
+            ctx = s._context
+            info = s.info
+            schema = info.section_schemas.get(GAME_DB_SECTION)
+            with ctx.section(GAME_DB_SECTION) as game_db:
+                pr = ctx.player_records()
+                pl = find_layout(PersonBlockLayout, GAME_DB_SECTION, schema, info.build).layout
+                cl = find_layout(ContractLayout, GAME_DB_SECTION, schema, info.build).layout
+                decoder = build_player_decoder(
+                    pr.layout, ctx.club_index(), ctx.name_pools(), info.game_date, pl, cl,
+                    info.file_name,
+                    has_individual_training=(info.game == "FM27" and schema == 4000),
+                    has_verified_training_intensity=(info.build in (FM27_27_1_1_BUILD, FM27_27_2_0_BUILD, FM27_27_2_1_BUILD)),
+                )
+                offsets = pr.record_offsets
+                n = len(offsets)
+                lo = idx * n // k
+                hi = (idx + 1) * n // k
+                amb = pr.ambiguous_positions
+                last = n - 1
+                glen = len(game_db)
+                rows = []
+                for pos in range(lo, hi):
+                    if pos in amb:
+                        continue
+                    ro = offsets[pos]
+                    p, _c = decoder.decode(
+                        game_db, ro, window_end(pr, pos, glen),
+                        is_last_record=(pos == last),
+                        next_record_ambiguous=(pos + 1) in amb,
+                        suspension_entries=(),
+                        retirement_dates=(None, None),
+                    )
+                    rows.append(_extract_player_row(p, game_db[ro + 7]))
+                return rows
+
+
+def _p_table_worker(args):
+    """阶段 2：在独立子进程并行读取赛季统计、最近比赛、赛程与本队元信息。"""
+    kind, copy_path, stage2_cache_path, season_start_year = args
+    import pickle
+    import warnings
+
+    import fmsave
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with open(stage2_cache_path, "rb") as fh:
+            obj = pickle.load(fh)
+        base_cache, min_rows = obj["cache"], obj["min_rows"]
+
+        with fmsave.open(copy_path) as s:
+            cache = dict(base_cache)
+            if kind in ("season", "match"):
+                from fmsave.table import Table
+                from fmsave.models.players import Player
+                from fmsave._save import PLAYERS_TABLE_CACHE_KEY
+
+                # 构造最小字段的真实 Player 实例表（统计函数只用 uid/name/team_id/natural_positions）
+                if "player_defaults" not in _P_WORKER_CACHE:
+                    import dataclasses
+
+                    _P_WORKER_CACHE["player_defaults"] = tuple(
+                        (f.name, f.default if f.default is not dataclasses.MISSING else None)
+                        for f in dataclasses.fields(Player)
+                    )
+                defaults = _P_WORKER_CACHE["player_defaults"]
+                min_players = []
+                for r in min_rows:
+                    mp_obj = object.__new__(Player)
+                    object.__setattr__(mp_obj, "uid", r[0])
+                    object.__setattr__(mp_obj, "name", r[1])
+                    object.__setattr__(mp_obj, "team_id", r[2])
+                    object.__setattr__(mp_obj, "natural_positions", r[3])
+                    min_players.append(mp_obj)
+                cache[PLAYERS_TABLE_CACHE_KEY] = Table(min_players, Player)
+                _ = defaults  # 仅供调试时查看
+
+            s._context._cache.update(cache)
+            if kind == "season":
+                rows = [(r.player_uid, str(getattr(r, "kind", "")), _as_int(getattr(r, "starts", 0)),
+                         _as_int(getattr(r, "substitute_appearances", 0)), _as_int(getattr(r, "minutes", 0)),
+                         getattr(r, "average_rating", None), _as_int(getattr(r, "player_of_the_match", 0)),
+                         _as_int(getattr(r, "goals", 0)), _as_int(getattr(r, "assists", 0)))
+                        for r in s.player_season_stats()]
+                return kind, rows
+            if kind == "match":
+                rows = [(r.player_uid, str(r.date), _as_int(getattr(r, "minutes", 0)),
+                         getattr(r, "rating", None), _as_int(getattr(r, "opponent_club_uid", 0)),
+                         getattr(r, "opponent_club_name", None) or "", _as_int(getattr(r, "competition_id", 0)))
+                        for r in s.player_match_stats() if getattr(r, "date", None) is not None]
+                return kind, rows
+            if kind == "fixtures":
+                fx = []
+                for f in s.fixtures():
+                    if getattr(f, "season_start_year", None) != season_start_year:
+                        continue
+                    fdate = getattr(f, "date", None)
+                    fx.append((_as_int(getattr(f, "competition_id", 0)), _as_int(getattr(f, "home_club_uid", 0)),
+                               _as_int(getattr(f, "away_club_uid", 0)), getattr(f, "home_goals", None),
+                               getattr(f, "away_goals", None), str(fdate) if fdate else None,
+                               1 if getattr(f, "played", False) else 0))
+                return kind, fx
+            if kind == "meta":
+                return kind, _meta_from_save(s)
+    raise ValueError(f"unknown parallel task {kind}")
+
+
+def _picklable_cache(cache: dict) -> dict:
+    """筛出可 pickle 的上下文缓存项（跨进程共享已预热的索引，避免子进程重复建索引）。"""
+    import pickle
+
+    out = {}
+    for k, v in cache.items():
+        try:
+            pickle.dumps(v, protocol=pickle.HIGHEST_PROTOCOL)
+            out[k] = v
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def _read_bundle_parallel(copy_path: Path, progress, step) -> dict:
+    """多进程并行读取：预热共享索引 → 8 进程分片解码球员 → 共享球员表并行读取统计与赛程。
+
+    任何异常都向上抛出，由 parse_save 捕获并回退到标准串行读取。
+    """
+    import dataclasses  # noqa: F401
+    import fmsave
+    import multiprocessing as mp
+    import pickle
+    from concurrent.futures import ProcessPoolExecutor
+
+    t0 = time.time()
+    ctx1_path = WORK_DIR / f".ctx1-{os.getpid()}-{int(t0 * 1000)}.pkl"
+    ctx2_path = WORK_DIR / f".ctx2-{os.getpid()}-{int(t0 * 1000)}.pkl"
+    cp_str = str(copy_path)
+    try:
+        step("正在预热存档索引（并行读取准备）…")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with fmsave.open(copy_path) as s:
+                ctx = s._context
+                ctx.player_records()
+                ctx.club_index()
+                ctx.competition_index()
+                ctx.name_pools()
+                ctx.stage_index()
+                s.clubs()
+                base_cache = _picklable_cache(ctx._cache)
+                gd = s.info.game_date
+                season_start_year = gd.year if gd.month >= 7 else gd.year - 1
+                game_date_str = str(gd)
+                build_str = str(s.info.build)
+        WORK_DIR.mkdir(parents=True, exist_ok=True)
+        with open(ctx1_path, "wb") as fh:
+            pickle.dump(base_cache, fh, protocol=pickle.HIGHEST_PROTOCOL)
+
+        cpu = os.cpu_count() or 4
+        n_workers = max(2, min(8, cpu))
+        step(f"正在并行读取 {n_workers} 个球员分片（已预热索引）…")
+
+        all_rows: list[tuple] = []
+        results: dict = {}
+        with ProcessPoolExecutor(
+            max_workers=n_workers,
+            mp_context=mp.get_context("spawn"),
+            initializer=_p_worker_init,
+            initargs=(str(ctx1_path.resolve()),),
+        ) as ex:
+            # 用 map 保序遍历分片（顺序不影响后续字典按 UID 聚合）
+            for part in ex.map(_p_slice_worker, [(cp_str, i, n_workers) for i in range(n_workers)]):
+                all_rows.extend(part)
+            step(f"球员主体读取完成（{len(all_rows)} 人），正在并行读取赛季/比赛/赛程统计…")
+
+            min_rows = [(t[0], t[1], t[28], t[30]) for t in all_rows]
+            with open(ctx2_path, "wb") as fh:
+                pickle.dump({"cache": base_cache, "min_rows": min_rows}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+
+            futs = [
+                ex.submit(_p_table_worker, (k, cp_str, str(ctx2_path.resolve()), season_start_year))
+                for k in ("season", "match", "fixtures", "meta")
+            ]
+            for f in futs:
+                kind, val = f.result()
+                results[kind] = val
+
+        managed_rows, managed_uid, facilities_value, facilities_map, team_kind, club_rep = results.get("meta") or (None,) * 6
+        if managed_rows is None:
+            raise RuntimeError("meta task returned empty")
+        if not all_rows:
+            raise RuntimeError("parallel player slice returned 0 players")
+
+        return {
+            "rows": all_rows,
+            "managed": managed_rows,
+            "managed_uid": managed_uid,
+            "facilities_value": facilities_value,
+            "facilities_map": facilities_map,
+            "team_kind": team_kind,
+            "club_rep": club_rep,
+            "season": results["season"],
+            "match": results["match"],
+            "fixtures": results["fixtures"],
+            "gd_date": gd,
+            "game_date": game_date_str,
+            "build": build_str,
+            "season_start_year": season_start_year,
+            "read_mode": "parallel",
+            "read_wall_seconds": round(time.time() - t0, 2),
+        }
+    finally:
+        ctx1_path.unlink(missing_ok=True)
+        ctx2_path.unlink(missing_ok=True)
+
+
+def _read_bundle_serial(copy_path: Path, progress, step) -> dict:
+    """标准串行读取（同时作为并行路径异常时的自动回退）。"""
+    import fmsave
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with fmsave.open(copy_path) as s:
+            info = s.info
+            gd = info.game_date
+            season_start_year = gd.year if gd.month >= 7 else gd.year - 1
+            step("正在串行解码球员记录…")
+            players_tbl = s.players()
+            pr = s._context.player_records()
+            game_db = s._read_section("game_db")
+            step("正在读取赛季统计、比赛与俱乐部信息…")
+            season_stats = _safe_call(s.player_season_stats, [])
+            match_stats = _safe_call(s.player_match_stats, [])
+            fixtures = _safe_call(s.fixtures, [])
+            meta = _meta_from_save(s)
+
+    offsets = list(pr.record_offsets)
+    rec_uids = list(pr.uids)
+    n = len(players_tbl)
+    if len(offsets) != n:
+        raise RuntimeError(f"球员记录数不一致：players={n}, records={len(offsets)}")
+    aligned = all(players_tbl[i].uid == rec_uids[i] for i in (0, n // 3, n // 2, n - 2, n - 1))
+    by_uid = None if aligned else {u: o for u, o in zip(rec_uids, offsets)}
+
+    rows = []
+    for i, p in enumerate(players_tbl):
+        off = offsets[i] if aligned else by_uid.get(p.uid)
+        if off is None:
+            continue
+        rows.append(_extract_player_row(p, game_db[off + 7]))
+
+    season_rows = [
+        (r.player_uid, str(getattr(r, "kind", "")), _as_int(getattr(r, "starts", 0)),
+         _as_int(getattr(r, "substitute_appearances", 0)), _as_int(getattr(r, "minutes", 0)),
+         getattr(r, "average_rating", None), _as_int(getattr(r, "player_of_the_match", 0)),
+         _as_int(getattr(r, "goals", 0)), _as_int(getattr(r, "assists", 0)))
+        for r in season_stats
+    ]
+    match_rows = [
+        (r.player_uid, str(r.date), _as_int(getattr(r, "minutes", 0)),
+         getattr(r, "rating", None), _as_int(getattr(r, "opponent_club_uid", 0)),
+         getattr(r, "opponent_club_name", None) or "", _as_int(getattr(r, "competition_id", 0)))
+        for r in match_stats if getattr(r, "date", None) is not None
+    ]
+    fx_rows = []
+    for f in fixtures:
+        if getattr(f, "season_start_year", None) != season_start_year:
+            continue
+        fdate = getattr(f, "date", None)
+        fx_rows.append((_as_int(getattr(f, "competition_id", 0)), _as_int(getattr(f, "home_club_uid", 0)),
+                        _as_int(getattr(f, "away_club_uid", 0)), getattr(f, "home_goals", None),
+                        getattr(f, "away_goals", None), str(fdate) if fdate else None,
+                        1 if getattr(f, "played", False) else 0))
+
+    managed_rows, managed_uid, facilities_value, facilities_map, team_kind, club_rep = meta
+    return {
+        "rows": rows,
+        "managed": managed_rows,
+        "managed_uid": managed_uid,
+        "facilities_value": facilities_value,
+        "facilities_map": facilities_map,
+        "team_kind": team_kind,
+        "club_rep": club_rep,
+        "season": season_rows,
+        "match": match_rows,
+        "fixtures": fx_rows,
+        "gd_date": gd,
+        "game_date": str(gd),
+        "build": str(info.build),
+        "season_start_year": season_start_year,
+        "read_mode": "serial",
+        "read_wall_seconds": None,
+    }
+
+
+def apply_chinese_names(data: dict, progress=None) -> dict:
+    """在不重新读取存档的情况下，为已解析的数据（含 n/fn/ln/nid）补齐中文显示名。"""
+    try:
+        nd = cn_names.load_name_dict(WORK_DIR, progress=progress)
+    except Exception:  # noqa: BLE001
+        nd = None
+    translated = 0
+    if nd:
+        for r in data.get("players", []):
+            name = r.get("n", "")
+            cn = cn_names.chinese_name(
+                name, nd, first=r.get("fn", "") or "", last=r.get("ln", "") or "",
+                nation_id=_as_int(r.get("nid", 0)), second_nations=r.get("sn") or (),
+            )
+            if cn and cn != name:
+                r["cn"] = cn
+                translated += 1
+            else:
+                r["cn"] = ""
+    data["cn_names"] = {"enabled": bool(nd), "entries": len(nd) if nd else 0, "translated": translated}
+    return data
+
+
+def parse_save(save_name: str | None = None, progress=None, use_cn: bool = True) -> dict:
+    """解析存档，返回可直接 JSON 序列化的数据包（含全部球员的 CA/PA/档位）。
+
+    use_cn=False 时跳过中文词典加载与翻译（结果里保留 nid/fn/ln，之后可用 apply_chinese_names 秒级补译）。
+    """
     t0 = time.time()
     debug = bool(os.environ.get("FM27TV_DEBUG"))
 
@@ -329,98 +791,43 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
     step(f"正在复制存档副本：{name}")
     copy_path = _copy_save(src)
     try:
-        step("正在解压并解析存档（约 20–40 秒）…")
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            with fmsave.open(copy_path) as s:
-                info = s.info
-                players_tbl = s.players()
-                pr = s._context.player_records()
-                game_db = s._read_section("game_db")
-                try:
-                    managed = s.managed_clubs()
-                except Exception:  # noqa: BLE001
-                    managed = []
-                managed_rows = []
-                for c in managed:
-                    managed_rows.append({
-                        "uid": _as_int(getattr(c, "club_uid", 0)),
-                        "name": getattr(c, "club_name", None) or getattr(c, "name", None) or "我的俱乐部",
-                    })
-                managed_uid = managed_rows[0]["uid"] if managed_rows else None
-                # 必须在 with 块内读取（fmsave 关闭后不再可读）
-                facilities_value, facilities_rows = _facilities_for(s, managed_uid)
-                step("正在读取赛季统计、比赛与俱乐部声望（约 20–30 秒）…")
-                season_stats = _safe_call(s.player_season_stats, [])
-                match_stats = _safe_call(s.player_match_stats, [])
-                fixtures = _safe_call(s.fixtures, [])
-                clubs = _safe_call(s.clubs, [])
+        bundle = None
+        if not os.environ.get("FM27TV_SERIAL"):
+            try:
+                bundle = _read_bundle_parallel(copy_path, progress, step)
+            except Exception as e:  # noqa: BLE001
+                step(f"并行读取失败，自动改用标准读取（{type(e).__name__}）…")
+                print(f"[tier_core] parallel read failed, fallback to serial: {type(e).__name__}: {e}", flush=True)
+        if bundle is None:
+            bundle = _read_bundle_serial(copy_path, progress, step)
 
-                # 本队梯队：team_id → 一线队 / U21 / U18 等（球员记录的 team_id 指向所属梯队）
-                team_kind: dict[int, str] = {}
-                for c in clubs:
-                    if _as_int(getattr(c, "uid", 0), 0) != managed_uid:
-                        continue
-                    for t in (getattr(c, "teams", None) or ()):
-                        tid = _as_int(getattr(t, "team_id", 0), 0)
-                        if not tid:
-                            continue
-                        tt = _enum_name(getattr(t, "team_type", None)) or ""
-                        team_kind[tid] = TEAM_KINDS.get(tt, "other" if tt else "")
-
-        offsets = list(pr.record_offsets)
-        rec_uids = list(pr.uids)
-        n = len(players_tbl)
-        if len(offsets) != n:
-            raise RuntimeError(f"球员记录数不一致：players={n}, records={len(offsets)}")
-        # 正常情况下顺序一一对应；若某构建顺序不同，则按 uid 建索引回退。
-        aligned = all(players_tbl[i].uid == rec_uids[i] for i in (0, n // 3, n // 2, n - 2, n - 1))
-        by_uid = None
-        if not aligned:
-            by_uid = {u: o for u, o in zip(rec_uids, offsets)}
-
-        managed_rows = managed_rows
-        managed_uid = managed_rows[0]["uid"] if managed_rows else None
-        facilities_map: dict[str, int] = {}
-        for row in facilities_rows:
-            uid = row.get("club_uid")
-            tf = row.get("training_facilities")
-            if isinstance(uid, int) and uid and isinstance(tf, (int, float)):
-                facilities_map[str(uid)] = int(tf)
-
-        # ---------------- 比赛经验 / 合同身价 / 位置熟练度所需数据 ----------------
-        gd = info.game_date
-        season_start_year = gd.year if gd.month >= 7 else gd.year - 1
+        rows = bundle["rows"]
+        managed_rows = bundle["managed"]
+        managed_uid = bundle["managed_uid"]
+        facilities_value = bundle["facilities_value"]
+        facilities_map = bundle["facilities_map"]
+        team_kind = bundle["team_kind"]
+        club_rep = bundle["club_rep"]
+        season_stats = bundle["season"]
+        match_stats = bundle["match"]
+        fixtures = bundle["fixtures"]
+        gd = bundle["gd_date"]
+        season_start_year = bundle["season_start_year"]
         season_start = date(season_start_year, 7, 1)
-
-        club_rep: dict[int, int] = {}
-        for c in clubs:
-            uid = _as_int(getattr(c, "uid", 0), 0)
-            if uid:
-                club_rep[uid] = _as_int(getattr(c, "reputation", 0), 0)
 
         comp_clubs: dict[int, set] = defaultdict(set)
         fx_result: dict[tuple, tuple] = {}
-        club_played: list = []
-        for f in fixtures:
-            if getattr(f, "season_start_year", None) != season_start_year:
-                continue
-            cid = _as_int(getattr(f, "competition_id", 0), 0)
-            hu = _as_int(getattr(f, "home_club_uid", 0), 0)
-            au = _as_int(getattr(f, "away_club_uid", 0), 0)
+        club_played: list[tuple] = []
+        for cid, hu, au, hg, ag, fdate, played in fixtures:
             if hu:
                 comp_clubs[cid].add(hu)
             if au:
                 comp_clubs[cid].add(au)
-            if not getattr(f, "played", False):
-                continue
-            hg, ag = getattr(f, "home_goals", None), getattr(f, "away_goals", None)
-            fdate = getattr(f, "date", None)
-            if hg is None or ag is None or fdate is None:
+            if not played or hg is None or ag is None or fdate is None:
                 continue
             if managed_uid and (hu == managed_uid or au == managed_uid):
-                fx_result[(str(fdate), hu, au)] = (int(hg), int(ag))
-                club_played.append(f)
+                fx_result[(fdate, hu, au)] = (int(hg), int(ag))
+                club_played.append((cid, hu, au, int(hg), int(ag)))
 
         comp_level: dict[int, int] = {}
         comp_avg_rep: dict[int, float] = {}
@@ -431,60 +838,59 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
                 comp_avg_rep[cid] = ar
                 comp_level[cid] = _level_from_avg_rep(ar)
 
-        squad_uids = {p.uid for p in players_tbl if managed_uid and p.club_uid == managed_uid}
+        squad_uids = {t[0] for t in rows if managed_uid and t[8] == managed_uid}
 
-        # 赛季统计：本队球员优先取 overall（分钟>0），没有则回退到青年/非竞争赛事 non_competitive
-        season_overall: dict[int, object] = {}
-        season_noncomp: dict[int, object] = {}
+        # 赛季统计：优先 overall，其次 non_competitive（与历史口径一致）
+        season_overall: dict[int, tuple] = {}
+        season_noncomp: dict[int, tuple] = {}
         for r in season_stats:
-            if r.player_uid not in squad_uids:
+            uid = r[0]
+            if uid not in squad_uids:
                 continue
-            k = str(getattr(r, "kind", ""))
+            k = r[1]
             if k == "overall":
-                cur = season_overall.get(r.player_uid)
-                if cur is None or _as_int(r.minutes, 0) > _as_int(cur.minutes, 0):
-                    season_overall[r.player_uid] = r
+                cur = season_overall.get(uid)
+                if cur is None or r[4] > cur[4]:
+                    season_overall[uid] = r
             elif k == "non_competitive":
-                cur = season_noncomp.get(r.player_uid)
-                if cur is None or _as_int(r.minutes, 0) > _as_int(cur.minutes, 0):
-                    season_noncomp[r.player_uid] = r
-        season_by_uid: dict[int, object] = {}
+                cur = season_noncomp.get(uid)
+                if cur is None or r[4] > cur[4]:
+                    season_noncomp[uid] = r
+        season_by_uid: dict[int, tuple] = {}
         nc_by_uid: set = set()
         for uid in squad_uids:
             ov = season_overall.get(uid)
             nc = season_noncomp.get(uid)
-            if ov is not None and _as_int(ov.minutes, 0) > 0:
+            if ov is not None and ov[4] > 0:
                 season_by_uid[uid] = ov
-            elif nc is not None and _as_int(nc.minutes, 0) > 0:
+            elif nc is not None and nc[4] > 0:
                 season_by_uid[uid] = nc
                 nc_by_uid.add(uid)
             elif ov is not None:
                 season_by_uid[uid] = ov
 
-        # 最近一场：每位球员保留一行（取日期最新）
-        match_by_uid: dict[int, object] = {}
+        match_by_uid: dict[int, tuple] = {}
         for r in match_stats:
-            if r.player_uid not in squad_uids or getattr(r, "date", None) is None:
+            uid = r[0]
+            if uid not in squad_uids:
                 continue
-            cur = match_by_uid.get(r.player_uid)
-            if cur is None or str(r.date) > str(cur.date):
-                match_by_uid[r.player_uid] = r
+            cur = match_by_uid.get(uid)
+            if cur is None or r[1] > cur[1]:
+                match_by_uid[uid] = r
 
-        # 本队比赛经验估算上下文
         xp_ctx = None
         if managed_uid:
             league_cid = None
             w = d = l = 0
             opp_reps: list[int] = []
             if club_played:
-                league_cid = Counter(_as_int(f.competition_id, 0) for f in club_played).most_common(1)[0][0]
-                for f in club_played:
-                    if _as_int(f.competition_id, 0) != league_cid:
+                league_cid = Counter(f[0] for f in club_played).most_common(1)[0][0]
+                for cid, hu, au, hg, ag in club_played:
+                    if cid != league_cid:
                         continue
-                    hu, au = _as_int(f.home_club_uid, 0), _as_int(f.away_club_uid, 0)
                     is_home = hu == managed_uid
-                    gf = int(f.home_goals if is_home else f.away_goals)
-                    ga = int(f.away_goals if is_home else f.home_goals)
+                    gf = hg if is_home else ag
+                    ga = ag if is_home else hg
                     if gf > ga:
                         w += 1
                     elif gf == ga:
@@ -497,7 +903,7 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
                         opp_reps.append(rr)
             avg_ca = 0
             if squad_uids:
-                cas = sorted((p.ability.current for p in players_tbl if p.uid in squad_uids), reverse=True)
+                cas = sorted((t[9] for t in rows if t[0] in squad_uids), reverse=True)
                 top = cas[:16]
                 avg_ca = round(sum(top) / len(top)) if top else 0
             xp_ctx = {
@@ -512,145 +918,86 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
                 "season_start_year": season_start_year,
             }
 
-        # 中文姓名词典：来自游戏安装目录的 lang_db.dat；找不到时全部回退英文名
-        cn_names_map: dict[str, str] = {}
-        cn_short_map: dict[str, str] = {}
-        try:
+        # 中文姓名词典（可选）：不开启时直接跳过词典加载，节省内存与时间
+        cn_nd = None
+        cn_entries = 0
+        if use_cn:
             step("正在加载中文姓名词典…")
-            cn_names_map, cn_short_map = cn_names.load_name_dict(WORK_DIR, progress=step)
-        except Exception:  # noqa: BLE001
-            cn_names_map, cn_short_map = {}, {}
+            try:
+                cn_nd = cn_names.load_name_dict(WORK_DIR, progress=step)
+                cn_entries = len(cn_nd)
+            except Exception:  # noqa: BLE001
+                cn_nd = None
         cn_translated = 0
 
-        step("正在读取每位球员的档位字节…")
+        step("正在整理球员数据与中文名…")
         out_players: list[dict] = []
-        for i, p in enumerate(players_tbl):
-            off = offsets[i] if aligned else by_uid.get(p.uid)
-            if off is None:
-                continue
-            tier = game_db[off + 7]
-            if tier not in (0, 1, 2, 3, 4, 5):
-                tier = -1  # 非预期值，标记为未知
-            ab = p.ability
-            pa = ab.potential
-            pers = p.personality
-            attrs = p.attributes
-            pos = getattr(p, "natural_positions", None) or ()
-            pos_list = list(pos)
-            gk = 1 if "GK" in pos_list else 0
-
-            # 按《球员打分权重 v20261225》顺序收集 23 项计分属性（1–20 显示值）
-            a = attrs
-            lf = _as_int(getattr(p, "left_foot", 0), 0)
-            rf = _as_int(getattr(p, "right_foot", 0), 0)
-            weaker = min(lf, rf) if (lf > 0 and rf > 0) else (lf or rf)
-            if a:
-                sa = [
-                    _as_int(getattr(a, "pace", 0), 0),
-                    _as_int(getattr(a, "acceleration", 0), 0),
-                    _as_int(getattr(a, "stamina", 0), 0),
-                    _as_int(getattr(a, "jumping_reach", 0), 0),
-                    _as_int(getattr(pers, "pressure", 0), 0),
-                    _as_int(getattr(a, "anticipation", 0), 0),
-                    _as_int(getattr(a, "concentration", 0), 0),
-                    _as_int(getattr(a, "work_rate", 0), 0),
-                    _as_int(getattr(a, "strength", 0), 0),
-                    _as_int(getattr(a, "balance", 0), 0),
-                    _as_int(getattr(a, "finishing", 0), 0),
-                    _as_int(getattr(a, "dribbling", 0), 0),
-                    _as_int(getattr(a, "consistency", 0), 0),
-                    _as_int(getattr(a, "agility", 0), 0),
-                    _as_int(getattr(a, "composure", 0), 0),
-                    _as_int(getattr(a, "vision", 0), 0),
-                    _as_int(getattr(a, "long_shots", 0), 0),
-                    weaker,
-                    _as_int(getattr(a, "determination", 0), 0),
-                    _as_int(getattr(a, "decisions", 0), 0),
-                    _as_int(getattr(a, "heading", 0), 0),
-                    _as_int(getattr(a, "important_matches", 0), 0),
-                    _as_int(getattr(a, "first_touch", 0), 0),
-                ]
-            else:
-                sa = [0] * len(SCORE_ATTR_NAMES)
-            contract = getattr(p, "contract", None)
-            c_start = getattr(contract, "start", None) if contract else None
-            c_end = getattr(contract, "end", None) if contract else None
-            wage = _as_int(getattr(contract, "wage", 0), 0) if contract else 0
-            squad_status = _enum_name(getattr(contract, "squad_status", None)) if contract else None
-            on_loan = 1 if (getattr(p, "on_loan", False) or (contract and getattr(contract, "on_loan", False))) else 0
-            pos_obj = getattr(p, "positions", None)
-            posq = [_as_int(getattr(pos_obj, k, 0), 0) for k in POSITION_KEYS] if pos_obj is not None else []
+        for t in rows:
+            uid, pname, fn, ln, nid, second_nations, age, club_name, club_uid, ca, pa, prc, tier = t[:13]
+            p_str, gk, sa = t[13], t[14], t[15]
+            pro, amb, det, ldr, mor, crep, tv, wage, cs, ce, squad_status, on_loan, team_id, posq = t[16:30]
             cn = ""
-            if cn_names_map:
+            if cn_nd:
                 cn = cn_names.chinese_name(
-                    p.name or "",
-                    cn_names_map,
-                    first=getattr(p, "first_name", "") or "",
-                    last=getattr(p, "last_name", "") or "",
-                    nation_id=_as_int(getattr(p, "nation_id", 0), 0),
-                    second_nations=tuple(_as_int(x, 0) for x in (getattr(p, "second_nation_ids", ()) or ())),
-                    short=cn_short_map,
+                    pname, cn_nd, first=fn, last=ln, nation_id=nid, second_nations=second_nations,
                 )
-                if cn and cn != p.name:
+                if cn and cn != pname:
                     cn_translated += 1
                 else:
                     cn = ""
             rec = {
-                "u": p.uid,
-                "n": p.name or "",
+                "u": uid,
+                "n": pname,
                 "cn": cn,
-                "a": p.age if p.age is not None else -1,
-                "c": p.club_name or "",
-                "cu": _as_int(p.club_uid, 0),
-                "ca": ab.current,
-                "pa": pa if pa is not None else 0,
-                "prc": ab.potential_range_code,
+                "a": age,
+                "c": club_name,
+                "cu": club_uid,
+                "ca": ca,
+                "pa": pa,
+                "prc": prc,
                 "t": tier,
-                "p": "/".join(pos_list[:3]),
+                "p": p_str,
                 "gk": gk,
                 "sa": sa,
-                "pro": _as_int(getattr(pers, "professionalism", 0), 0),
-                "amb": _as_int(getattr(pers, "ambition", 0), 0),
-                "det": _as_int(getattr(attrs, "determination", 0), 0) if attrs else 0,
-                "ldr": _as_int(getattr(attrs, "leadership", 0), 0) if attrs else 0,
-                "mor": _as_int(p.raw_morale, 0),
-                "crep": _as_int(p.club_reputation, 0),
-                # 身价与合同
-                "tv": _as_int(getattr(p, "transfer_value", 0), 0),
+                "pro": pro,
+                "amb": amb,
+                "det": det,
+                "ldr": ldr,
+                "mor": mor,
+                "crep": crep,
+                "tv": tv,
                 "we": wage,
-                "cs": str(c_start) if c_start else None,
-                "ce": str(c_end) if c_end else None,
+                "cs": cs,
+                "ce": ce,
                 "st": squad_status,
                 "loan": on_loan,
-                # 所属梯队（仅本队球员有值）：first / u21 / u18 / other
-                "sq": team_kind.get(_as_int(getattr(p, "team_id", 0), 0), ""),
-                # 15 个位置熟练度，顺序同 POSITION_KEYS
+                "sq": team_kind.get(team_id, ""),
                 "posq": posq,
+                "nid": nid,
             }
-            out_players.append(rec)
+            if second_nations:
+                rec["sn"] = list(second_nations)
+            if nid in cn_names.CJK_NAME_NATIONS or any(x in cn_names.CJK_NAME_NATIONS for x in (second_nations or ())):
+                rec["fn"] = fn
+                rec["ln"] = ln
 
-            # 仅本队球员附带赛季统计与最近一场（控制数据体积）
-            if p.uid in squad_uids:
-                srow = season_by_uid.get(p.uid)
+            if uid in squad_uids:
+                srow = season_by_uid.get(uid)
                 if srow is not None:
-                    ar = getattr(srow, "average_rating", None)
+                    ar = srow[5]
                     rec["ss"] = {
-                        "st": _as_int(getattr(srow, "starts", 0), 0),
-                        "sb": _as_int(getattr(srow, "substitute_appearances", 0), 0),
-                        "min": _as_int(getattr(srow, "minutes", 0), 0),
+                        "st": srow[2], "sb": srow[3], "min": srow[4],
                         "ar": round(float(ar), 2) if ar is not None else None,
-                        "pm": _as_int(getattr(srow, "player_of_the_match", 0), 0),
-                        "g": _as_int(getattr(srow, "goals", 0), 0),
-                        "a": _as_int(getattr(srow, "assists", 0), 0),
-                        "nc": 1 if p.uid in nc_by_uid else 0,
+                        "pm": srow[6], "g": srow[7], "a": srow[8],
+                        "nc": 1 if uid in nc_by_uid else 0,
                     }
-                mrow = match_by_uid.get(p.uid)
+                mrow = match_by_uid.get(uid)
                 if mrow is not None:
-                    opp_uid = _as_int(getattr(mrow, "opponent_club_uid", 0), 0)
-                    dstr = str(mrow.date)
+                    opp_uid = mrow[4]
+                    dstr = mrow[1]
+                    res = None
                     key1 = (dstr, managed_uid, opp_uid)
                     key2 = (dstr, opp_uid, managed_uid)
-                    res = None
                     if key1 in fx_result:
                         hg, ag = fx_result[key1]
                         gf, ga = hg, ag
@@ -661,17 +1008,18 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
                         gf = ga = None
                     if gf is not None:
                         res = "W" if gf > ga else ("D" if gf == ga else "L")
-                    cid = _as_int(getattr(mrow, "competition_id", 0), 0)
-                    rt = getattr(mrow, "rating", None)
+                    cid = mrow[6]
+                    rt = mrow[3]
                     rec["lm"] = {
                         "d": dstr,
-                        "opp": getattr(mrow, "opponent_club_name", None) or "",
-                        "min": _as_int(getattr(mrow, "minutes", 0), 0),
+                        "opp": mrow[5],
+                        "min": mrow[2],
                         "rt": round(float(rt), 2) if rt is not None else None,
                         "res": res,
                         "orep": club_rep.get(opp_uid, 0),
                         "lvl": comp_level.get(cid, 0),
                     }
+            out_players.append(rec)
 
         # 变化检测：与上一次读取的快照比较（检测重掷/新生成球员）
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name.rsplit(".", 1)[0])
@@ -700,7 +1048,7 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
         generated_at = datetime.now().astimezone().isoformat(timespec="seconds")
         _atomic_write_json(snap_path, {
             "save": name,
-            "game_date": str(info.game_date),
+            "game_date": bundle["game_date"],
             "generated_at": generated_at,
             "players": {str(r["u"]): [r["t"], r["ca"]] for r in out_players},
         })
@@ -715,10 +1063,12 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
             "save": name,
             "save_dir": str(save_dir()),
             "save_mtime": src.stat().st_mtime,
-            "game_date": str(info.game_date),
-            "build": str(info.build),
+            "game_date": bundle["game_date"],
+            "build": bundle["build"],
             "generated_at": generated_at,
             "parse_seconds": round(time.time() - t0, 1),
+            "read_mode": bundle.get("read_mode", "serial"),
+            "read_wall_seconds": bundle.get("read_wall_seconds"),
             "managed": managed_rows,
             "training_facilities": facilities_value,
             "facilities": facilities_map,
@@ -729,8 +1079,8 @@ def parse_save(save_name: str | None = None, progress=None) -> dict:
             "prev_at": prev_at,
             "player_count": len(out_players),
             "cn_names": {
-                "enabled": bool(cn_names_map),
-                "entries": len(cn_names_map),
+                "enabled": bool(cn_nd),
+                "entries": cn_entries,
                 "translated": cn_translated,
             },
             "players": out_players,

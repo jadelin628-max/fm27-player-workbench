@@ -16,6 +16,7 @@ namespace FM27GrowthOverlay
     public sealed class CachePlayer
     {
         public long Uid;
+        public string Name = "", ClubName = "";
         public int Age, Cu, Pro, Amb, Tier;
         public int[] Sa, Posq;
         // Season stats (only present for managed club): st, sb, min, pm, nc
@@ -88,6 +89,8 @@ namespace FM27GrowthOverlay
                     var cp = new CachePlayer
                     {
                         Uid = (long)GetNum(el, "u", 0),
+                        Name = el.TryGetProperty("n", out var nEl) && nEl.ValueKind == JsonValueKind.String ? (nEl.GetString() ?? "") : "",
+                        ClubName = el.TryGetProperty("c", out var cEl) && cEl.ValueKind == JsonValueKind.String ? (cEl.GetString() ?? "") : "",
                         Age = (int)GetNum(el, "a", 0),
                         Cu = (int)GetNum(el, "cu", 0),
                         Pro = (int)GetNum(el, "pro", 0),

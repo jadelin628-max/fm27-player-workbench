@@ -16,6 +16,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="AttributeScore.cs" />
+    <Compile Include="DetailOverlay.cs" />
+    <Compile Include="DetailReport.cs" />
     <Compile Include="GrowthModel.cs" />
     <Compile Include="Labels.cs" />
     <Compile Include="Logic.cs" />

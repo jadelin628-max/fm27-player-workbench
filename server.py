@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
 import os
 import socket
 import sys
@@ -46,12 +47,16 @@ def get_saves() -> dict:
     return {"save_dir": str(tier_core.save_dir()), "saves": saves}
 
 
-def get_data(save_name: str | None, force: bool) -> dict:
-    """按需返回数据：内存缓存 → 磁盘缓存（存档未更新时）→ 重新解析。"""
+def get_data(save_name: str | None, force: bool, use_cn: bool = True) -> dict:
+    """按需返回数据：内存缓存 → 磁盘缓存（存档未更新时）→ 重新解析。
+
+    use_cn=False 时不翻译中文名；已缓存数据若缺少中文名且请求 use_cn=True，
+    只基于缓存里的英文显示名/国籍 ID 补译（约 2 秒），无需重开存档。
+    """
     with _parse_lock:
         cur = STATE["data"]
         if not force and cur is not None and (save_name is None or cur.get("save") == save_name):
-            return cur
+            return _maybe_fill_cn(cur, use_cn)
 
         target_name = save_name
         if target_name is None:
@@ -76,7 +81,7 @@ def get_data(save_name: str | None, force: bool) -> dict:
                 if src_mtime is not None and cached.get("save_mtime", 0) >= src_mtime:
                     STATE["data"] = cached
                     STATE["save"] = target_name
-                    return cached
+                    return _maybe_fill_cn(cached, use_cn)
 
         STATE["parsing"] = True
         STATE["error"] = None
@@ -84,7 +89,9 @@ def get_data(save_name: str | None, force: bool) -> dict:
         STATE["started"] = time.time()
         STATE["save"] = target_name
         try:
-            data = tier_core.parse_save(target_name, progress=lambda m: STATE.__setitem__("progress", m))
+            data = tier_core.parse_save(
+                target_name, progress=lambda m: STATE.__setitem__("progress", m), use_cn=use_cn
+            )
             STATE["data"] = data
             try:
                 tier_core.save_cache(data)
@@ -98,6 +105,26 @@ def get_data(save_name: str | None, force: bool) -> dict:
         finally:
             STATE["parsing"] = False
             STATE["progress"] = ""
+
+
+def _maybe_fill_cn(data: dict, use_cn: bool) -> dict:
+    """use_cn=True 且数据还没有中文名时，快速补译并更新磁盘缓存。"""
+    if use_cn and not (data.get("cn_names") or {}).get("enabled"):
+        STATE["parsing"] = True
+        STATE["progress"] = "正在补译中文名…"
+        try:
+            tier_core.apply_chinese_names(data, progress=lambda m: STATE.__setitem__("progress", m))
+            # 后台异步落盘缓存（约 45MB JSON），避免拖慢前端秒切响应
+            def _bg_save(payload=data):
+                try:
+                    tier_core.save_cache(payload)
+                except Exception:  # noqa: BLE001
+                    pass
+            threading.Thread(target=_bg_save, daemon=True).start()
+        finally:
+            STATE["parsing"] = False
+            STATE["progress"] = ""
+    return data
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -166,11 +193,13 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/data":
                 save = q("save") or None
                 force = q("refresh") in ("1", "true", "yes")
-                data = get_data(save, force)
+                use_cn = q("cn", "1") not in ("0", "false", "no")
+                data = get_data(save, force, use_cn)
                 return self._json(200, data)
             if path == "/api/refresh":
                 save = q("save") or None
-                data = get_data(save, True)
+                use_cn = q("cn", "1") not in ("0", "false", "no")
+                data = get_data(save, True, use_cn)
                 return self._json(200, data)
             return self._json(404, {"error": "not found"})
         except FileNotFoundError as e:
@@ -184,7 +213,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 qs = urllib.parse.parse_qs(parsed.query)
                 save = (qs.get("save") or [None])[0]
-                return self._json(200, get_data(save, True))
+                use_cn = (qs.get("cn") or ["1"])[0] not in ("0", "false", "no")
+                return self._json(200, get_data(save, True, use_cn))
             except Exception as e:  # noqa: BLE001
                 return self._json(500, {"error": f"{type(e).__name__}: {e}"})
         if parsed.path == "/api/shutdown":
@@ -272,6 +302,7 @@ def _run() -> None:
 
 
 def main() -> None:
+    multiprocessing.freeze_support()
     log_file = _setup_streams()
     try:
         _run()
@@ -291,4 +322,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     main()

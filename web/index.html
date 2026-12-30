@@ -480,6 +480,7 @@ details.mini[open] summary::before{transform:rotate(90deg)}
         </div>
         <div class="top-actions">
           <select id="saveSelect" class="save-select" title="选择要读取的存档"></select>
+          <button id="langBtn" class="btn" title="一键切换球员中文名 / 英文原名显示（无需重新读取存档）">中文名：开</button>
           <button id="refreshBtn" class="btn primary" title="重新复制并解析最新存档">↻ 读取最新存档</button>
         </div>
       </div>
@@ -504,8 +505,21 @@ details.mini[open] summary::before{transform:rotate(90deg)}
     <div class="spinner"></div>
     <h3 id="loadTitle">正在读取存档</h3>
     <p id="loadStep">准备中…</p>
-    <p id="loadElapsed" style="font-variant-numeric:tabular-nums">首次读取约 1–2 分钟（含中文姓名词典），之后刷新更快</p>
+    <p id="loadElapsed" style="font-variant-numeric:tabular-nums">多进程并行读取中，一般约 30–60 秒；读取完成后顶栏可秒切中/英文</p>
     <button class="btn" id="loadCancel" style="margin-top:14px;display:none">关闭</button>
+  </div>
+</div>
+<div id="cnAsk" class="loading hidden" style="z-index:130">
+  <div class="box" style="text-align:left">
+    <h3 id="cnAskTitle" style="font-size:17px;margin-bottom:8px">读取存档：是否使用中文名？</h3>
+    <p id="cnAskDesc" style="font-size:13px;line-height:1.65;color:var(--ink-3)"></p>
+    <label style="display:flex;align-items:flex-start;gap:7px;margin:14px 0 4px;font-size:12.5px;cursor:pointer;color:var(--ink-3);line-height:1.5">
+      <input type="checkbox" id="cnAskRemember" style="margin-top:3px"> 记住我的选择，之后读取/切换存档不再询问（可随时点顶栏“中/英”按钮切换显示）
+    </label>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap">
+      <button class="btn" id="cnAskEn">使用英文原名</button>
+      <button class="btn primary" id="cnAskCn">使用中文名（推荐）</button>
+    </div>
   </div>
 </div>
 <div id="toast" class="toast"></div>
@@ -635,8 +649,10 @@ const S = {
   squadTab: 'roster',
   squadGroup: 'all',
   growthXpMode: 'auto',
+  useCn: true,
   calcBuilt: false, allBuilt: false, xpBuilt: false,
 };
+try{ const uc = localStorage.getItem('fm27tv.useCn'); if(uc === '0' || uc === '1') S.useCn = (uc === '1'); }catch(e){}
 try{ const m = localStorage.getItem('fm27tv.gxp'); if(m) S.growthXpMode = m; }catch(e){}
 
 const $ = (sel, root=document) => root.querySelector(sel);
@@ -654,10 +670,71 @@ function initials(name){
   return (parts[0][0] + parts[parts.length-1][0]).toUpperCase();
 }
 function tierClass(t){ return 'tier-' + (t>=0 && t<=5 ? t : 0); }
-// 中文名优先，同时保留英文原名（中文名是逐词翻译，可能有出入）
-function dispName(p){ return p.cn || p.n; }
-function altName(p){ return (p.cn && p.cn !== p.n) ? p.n : ''; }
-function avatarTxt(p){ return p.cn ? p.cn.slice(0,1) : initials(p.n); }
+// 根据 S.useCn 切换中文/英文显示；中文模式保留英文副标题与原文搜索
+function dispName(p){ return (S.useCn && p.cn) ? p.cn : p.n; }
+function altName(p){ return (S.useCn && p.cn && p.cn !== p.n) ? p.n : ''; }
+function avatarTxt(p){ return (S.useCn && p.cn) ? p.cn.slice(0,1) : initials(p.n); }
+function updateLangBtn(){
+  const b = $('#langBtn');
+  if(b){ b.textContent = S.useCn ? '中文名：开' : '中文名：关'; b.classList.toggle('primary', S.useCn); }
+}
+function openCnAskModal(force){
+  return new Promise(resolve => {
+    const wrap = $('#cnAsk');
+    $('#cnAskTitle').textContent = force ? '读取最新存档：是否使用中文名？' : '切换存档：是否使用中文名？';
+    $('#cnAskDesc').innerHTML = '中文名来自游戏自带中文语言库（优先匹配官方整名译名，其余按词与国籍姓名池匹配）。<br>选择“英文原名”可省去词典加载/翻译环节，读取后也可随时点顶栏按钮<b>秒切</b>中/英文显示。';
+    $('#cnAskRemember').checked = false;
+    wrap.classList.remove('hidden');
+    const finish = (val, persistRemember) => {
+      wrap.classList.add('hidden');
+      $('#cnAskCn').onclick = null;
+      $('#cnAskEn').onclick = null;
+      document.removeEventListener('keydown', onKey, true);
+      if(val !== null){
+        S.useCn = val;
+        try{
+          localStorage.setItem('fm27tv.useCn', val ? '1' : '0');
+          if(persistRemember) localStorage.setItem('fm27tv.cnNoAsk', '1');
+          else localStorage.removeItem('fm27tv.cnNoAsk');
+        }catch(e){}
+        updateLangBtn();
+      }
+      resolve(val);
+    };
+    const onKey = (ev) => { if(ev.key === 'Escape'){ ev.stopPropagation(); finish(null, false); } };
+    $('#cnAskCn').onclick = () => finish(true, $('#cnAskRemember').checked);
+    $('#cnAskEn').onclick = () => finish(false, $('#cnAskRemember').checked);
+    document.addEventListener('keydown', onKey, true);
+  });
+}
+async function resolveUseCnForLoad(force){
+  let skip = false;
+  try{ skip = localStorage.getItem('fm27tv.cnNoAsk') === '1'; }catch(e){}
+  if(skip) return S.useCn;
+  const picked = await openCnAskModal(force);
+  return picked === null ? null : picked;
+}
+async function toggleLang(){
+  if(!S.data) return;
+  const next = !S.useCn;
+  if(next && (!S.data.cn_names || !S.data.cn_names.enabled)){
+    // 当前数据未生成中文名：只调用后端快速补译缓存（不重读存档）
+    try{
+      showLoading(true, '正在补译中文名', '无需重读存档，约 2–5 秒…');
+      startPolling();
+      const res = await fetch('/api/data?cn=1&save=' + encodeURIComponent(S.data.save)).then(r => r.json());
+      stopPolling();
+      if(res && !res.error){ S.data = res; prepare(S.data); }
+      else{ toast('中文名补译失败：' + ((res && res.error) || '未知错误')); return; }
+    }catch(e){ toast('中文名补译失败：' + e.message); return; }
+    finally{ stopPolling(); showLoading(false); }
+  }
+  S.useCn = next;
+  try{ localStorage.setItem('fm27tv.useCn', next ? '1' : '0'); }catch(e){}
+  S.all.cache = null;
+  renderAllViews();
+  updateLangBtn();
+}
 function nameCell(p, subHtml){
   const alt = altName(p);
   const tip = alt ? (dispName(p) + ' / ' + alt) : dispName(p);
@@ -1110,7 +1187,7 @@ function startPolling(){
       const st = await fetch('/api/status').then(r => r.json());
       const el = ((Date.now() - t0) / 1000).toFixed(0);
       $('#loadStep').textContent = (st.progress || '正在解析存档…');
-      $('#loadElapsed').textContent = '已用 ' + el + ' 秒 · 首次读取约 1–2 分钟，请稍候';
+      $('#loadElapsed').textContent = '已用 ' + el + ' 秒 · 多进程并行解析中，通常约 30–60 秒';
     }catch(e){ /* ignore */ }
   };
   tick();
@@ -1118,7 +1195,11 @@ function startPolling(){
 }
 function stopPolling(){ if(loadTimer){ clearInterval(loadTimer); loadTimer = null; } }
 
-async function loadData(saveName, force){
+async function loadData(saveName, force, useCn){
+  if(useCn === undefined) useCn = S.useCn;
+  S.useCn = !!useCn;
+  try{ localStorage.setItem('fm27tv.useCn', S.useCn ? '1' : '0'); }catch(e){}
+  updateLangBtn();
   showLoading(true, force ? '正在重新读取最新存档' : '正在读取存档', '准备中…');
   $('#refreshBtn').disabled = true;
   startPolling();
@@ -1126,6 +1207,7 @@ async function loadData(saveName, force){
     const qs = new URLSearchParams();
     if(saveName) qs.set('save', saveName);
     if(force) qs.set('refresh', '1');
+    qs.set('cn', S.useCn ? '1' : '0');
     const res = await fetch('/api/data?' + qs.toString());
     const json = await res.json();
     if(!res.ok || json.error) throw new Error(json.error || ('HTTP ' + res.status));
@@ -1145,8 +1227,9 @@ async function loadData(saveName, force){
     afterRenderRoute();
     showLoading(false);
     const chg = Object.keys(S.data.changes || {}).length;
+    updateLangBtn();
     if(force){
-      toast('读取完成：' + S.data.player_count + ' 名球员' + (S.data.prev_at ? '，档位变化 ' + chg + ' 人' + (S.data.new_players ? '，新增 ' + S.data.new_players + ' 人' : '') : '（已建立基准快照，下次刷新可对比变化）'));
+      toast('读取完成：' + S.data.player_count + ' 名球员 · 用时 ' + (S.data.parse_seconds || '?') + 's' + (S.data.prev_at ? '，档位变化 ' + chg + ' 人' + (S.data.new_players ? '，新增 ' + S.data.new_players + ' 人' : '') : ''));
     }
   }catch(err){
     stopPolling();
@@ -1204,12 +1287,13 @@ function renderMeta(){
     '<span>版本 <b>'+esc(d.build)+'</b></span>'+
     '<span>执教 <b>'+esc(mine)+'</b></span>'+
     '<span>训练设施 <b>'+esc(facTxt)+'</b></span>'+
-    '<span>读取于 <b>'+esc(gen)+'</b>（'+d.parse_seconds+'s）</span>';
+    '<span>读取于 <b>'+esc(gen)+'</b>（'+d.parse_seconds+'s'+(d.read_mode==='parallel'?'·并行':'')+'）</span>';
   const sq = d.players.filter(p => p.mine);
   $('#navSquadCnt').textContent = sq.length;
 }
 
 function renderAllViews(){
+  updateLangBtn();
   renderMeta();
   renderOverview();
   renderSquad();
@@ -1422,7 +1506,7 @@ function renderSquad(){
       '<tbody>'+ (sorted.length ? sorted.map(squadRow).join('') : '<tr><td colspan="11" class="muted" style="text-align:center;padding:26px 0">该梯队暂无球员</td></tr>') +'</tbody>'+
     '</table></div>'+
   '</div>'+
-  '<p class="hint">球员默认显示中文名（来自游戏语言库，下方小字为英文原名）。点击任意一行在抽屉中查看完整详情（含 15 位置熟练度）。顶部可按<b>一线队 / U21 / U18</b> 分栏查看（按存档中球员所属梯队，而非仅按年龄）；分栏同时作用于“球员明细 / 比赛经验 / 合同与身价”三个子页。档位上限 CA = PA × 档位百分比（向下取整）；“高于现档上限”表示球员曾在更高档位拿到过 CA，重掷到低档后已获 CA 不回落。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。身价为存档当前值；合同剩余 ≤450 天进入贬值区。</p>';
+  '<p class="hint">球员默认显示中文名（来自游戏语言库，下方小字为英文原名；顶栏按钮可秒切英文显示）。点击任意一行在抽屉中查看完整详情（含 15 位置熟练度）。顶部可按<b>一线队 / U21 / U18</b> 分栏查看（按存档中球员所属梯队，而非仅按年龄）；分栏同时作用于“球员明细 / 比赛经验 / 合同与身价”三个子页。档位上限 CA = PA × 档位百分比（向下取整）；“高于现档上限”表示球员曾在更高档位拿到过 CA，重掷到低档后已获 CA 不回落。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。身价为存档当前值；合同剩余 ≤450 天进入贬值区。</p>';
 
   $$('#squadTable th.sortable').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.sort;
@@ -1508,7 +1592,7 @@ function renderAllShell(){
     '</div>'+
     '<div class="table-wrap" id="allTableWrap"></div>'+
   '</div>'+
-  '<p class="hint">全库共 '+fmt(S.data.player_count)+' 名球员。默认显示中文名（游戏语言库逐词翻译）并保留英文原名，搜索支持中英文。档位来自存档中每位球员的隐藏字节；CA/PA/属性/身价由 fmsave 解码。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。点击任意一行查看详情。</p>';
+  '<p class="hint">全库共 '+fmt(S.data.player_count)+' 名球员。默认显示中文名（可在顶栏秒切英文）并保留英文原名，搜索支持中英文。档位来自存档中每位球员的隐藏字节；CA/PA/属性/身价由 fmsave 解码。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。点击任意一行查看详情。</p>';
 
   $('#allSearch').addEventListener('input', debounce(e => { S.all.q = e.target.value; S.all.page = 1; renderAllTable(); }));
   $('#allStatus').addEventListener('change', e => { S.all.status = e.target.value; S.all.page = 1; renderAllTable(); });
@@ -1538,6 +1622,18 @@ function renderAllShell(){
   $('#pgPrev').addEventListener('click', () => { if(S.all.page > 1){ S.all.page--; renderAllTable(); } });
   $('#pgNext').addEventListener('click', () => { const total = S.all.cache ? S.all.cache.length : 0; const pages = Math.max(1, Math.ceil(total / S.all.pageSize)); if(S.all.page < pages){ S.all.page++; renderAllTable(); } });
   $('#allExport').addEventListener('click', exportAllCsv);
+  $('#allSearch').value = S.all.q || '';
+  $('#allStatus').value = S.all.status || 'all';
+  $('#allGrowth').value = S.all.growth || 'all';
+  $('#allAgeMin').value = S.all.ageMin == null ? '' : S.all.ageMin;
+  $('#allAgeMax').value = S.all.ageMax == null ? '' : S.all.ageMax;
+  $('#allPaMin').value = S.all.paMin == null ? '' : S.all.paMin;
+  $('#allScoreMin').value = S.all.scoreMin == null ? '' : S.all.scoreMin;
+  $('#allValMin').value = S.all.valMin == null ? '' : String(S.all.valMin);
+  $$('#tierChips .chip').forEach(c => {
+    const cv = c.dataset.tier;
+    c.classList.toggle('on', cv === 'all' ? S.all.tiers.size === 0 : S.all.tiers.has(Number(cv)));
+  });
   renderAllTable();
 }
 function numOrNull(v){ const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; }
@@ -2105,7 +2201,7 @@ function renderAbout(){
     '<p>caiograco 2026-11-25 用 2 万组随机配置测试：熟练度 <b>≥16 无可测代价</b>，15 起出现（很小），10 时单名外场约 −0.04 xPts/场（≈1.4 分/赛季）；全队+门将 10 约 −0.35 xPts、−0.64 分/场；门将单独 10 约 −0.27 分/场、多丢 0.42 球；前锋代价最大（10 时约 1.9 分/赛季）；外场代价在 10 以下不再加深，门将一直加深到 5。引擎读取的是战术位置对应的熟练度。本页不再单独列出位置熟练度矩阵，仍可在每名球员的详情抽屉里查看 15 个位置评分。</p>'+
 
     '<h3>八、中文名（游戏语言库）</h3>'+
-    '<p>球员中文名来自玩家本机游戏安装目录的 <span class="mono">shared/data/database/db/&lt;版本&gt;/&lt;版本&gt;_fm/lang_db.dat</span> 中的中文姓名表。该表有两类记录：<b>组合名记录</b>（多别名，如 <span class="mono">Nico / Paz</span> ↔ 尼科·帕斯、<span class="mono">Jorge / Lopes / Jorge Lopes</span> ↔ 若热·洛佩斯）保存的是某位球员的完整常用名译法，本应用优先按整名匹配；<b>单别名记录</b>（如 Haaland ↔ 哈兰德）才是逐词翻译的零件。之前把组合名里的单词也混进单词词典，正是中文名与游戏不一致的根源；现已分开。同名多译时取出现次数最多、用字最常见的译法，并对少量已对照游戏内显示确认的词条做了校正（如 Hao→郝、Quinn→坎、Jorge→若热）。日/韩/中球员按“姓+名”顺序拼成（郝刚、孙兴慜、久保建英）。界面始终同时保留英文原名，搜索支持中英文；可在 <span class="mono">work/cn_overrides.json</span> 中覆盖任意词条或整名。找不到游戏语言库时自动回退为英文名。</p>'+
+    '<p>球员中文名来自玩家本机游戏语言库 <span class="mono">lang_db.dat</span> 的中文姓名表（精确二进制顺序解析约 53 万条中文记录）：优先查<b>官方整名/常用名译名表</b>（如 <span class="mono">Vinícius Júnior</span> ↔ 维尼修斯·儒尼奥尔、<span class="mono">Gavi</span> ↔ 加维），未命中时按“3/2/1 词组最长跨度 + 球员国籍姓名池软优先”选词，并对少量已确认词条做校正。中国（55）、日本（61）、韩国（80）球员优先用对应国家姓名池的汉字写法按<b>姓+名</b>拼接（如徐新、久保建英、远藤航），归化外援等译法偏拉丁时自动保留间隔号。首次构建词典缓存在本机 <span class="mono">work/name_dict_v4.pkl</span>（之后加载 &lt;1 秒），可在 <span class="mono">work/cn_overrides.json</span> 写 <span class="mono">{"英文": "中文"}</span> 覆盖。读取存档时可选择是否使用中文名；顶栏“中文名：开/关”按钮无需重读存档即可秒切中英文显示，搜索始终支持中英文。</p>'+
 
     '<h3>九、数据与证据强度</h3>'+
     '<ul>'+
@@ -2456,8 +2552,18 @@ function bindGlobal(){
     const btn = e.target.closest('.nav-btn'); if(!btn) return;
     switchPage(btn.dataset.page);
   });
-  $('#refreshBtn').addEventListener('click', () => loadData($('#saveSelect').value || S.saveName, true));
-  $('#saveSelect').addEventListener('change', e => loadData(e.target.value, false));
+  $('#refreshBtn').addEventListener('click', async () => {
+    const useCn = await resolveUseCnForLoad(true);
+    if(useCn === null) return;
+    loadData($('#saveSelect').value || S.saveName, true, useCn);
+  });
+  $('#saveSelect').addEventListener('change', async e => {
+    const val = e.target.value;
+    const useCn = await resolveUseCnForLoad(false);
+    if(useCn === null){ e.target.value = S.saveName || val; return; }
+    loadData(val, false, useCn);
+  });
+  $('#langBtn').addEventListener('click', toggleLang);
   $('#loadCancel').addEventListener('click', () => showLoading(false));
   $('#drawerBackdrop').addEventListener('click', closeDrawer);
   document.addEventListener('keydown', e => { if(e.key === 'Escape') closeDrawer(); });
