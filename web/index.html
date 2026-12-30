@@ -380,6 +380,22 @@ details.mini[open] summary::before{transform:rotate(90deg)}
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:#17202e;color:#fff;padding:9px 16px;border-radius:10px;font-size:13px;z-index:120;opacity:0;transition:.25s;pointer-events:none;box-shadow:0 12px 30px -10px rgba(0,0,0,.4)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
+/* ---------- 成长幅度评级 ---------- */
+.gr-pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;line-height:1.45;white-space:nowrap;border:1px solid transparent}
+.gr-S{background:#e6f8f0;color:#0d7a52;border-color:#a7e8cc}
+.gr-A{background:#f0f9e3;color:#4d7c0f;border-color:#d3ecb0}
+.gr-B{background:#eaf2fe;color:#1d5fd6;border-color:#c2d8fc}
+.gr-C{background:#fef6e0;color:#96690a;border-color:#f6df9e}
+.gr-D{background:#fef1e7;color:#b45309;border-color:#f8d5b5}
+.gr-E{background:#feecec;color:#b91c1c;border-color:#f6caca}
+.gr-cell{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.gr-sub{font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+.gr-hero{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.gr-hero .gr-pill{font-size:14px;padding:4px 12px}
+.gr-big{font-size:20px;font-weight:800;color:var(--ink)}
+.gxp-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--ink-2);background:var(--surface-2)}
+.gxp-bar select{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:12.5px;background:#fff}
+
 /* ---------- responsive ---------- */
 @media (max-width:1380px){
   .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -606,20 +622,22 @@ const PAGES = {
   squad:{title:'我的球队', sub:'一线队 / U21 / U18 分栏 · 球员明细、比赛经验与合同身价'},
   all:{title:'全库球员', sub:'全库搜索、多维筛选、排序与 CSV 导出'},
   calc:{title:'档位概率试算', sub:'计分公式 → 1–20 行 → 五档概率'},
-  about:{title:'机制说明', sub:'档位、属性打分、比赛经验、身价与中文名的口径和来源'},
+  about:{title:'机制说明', sub:'档位、成长幅度模型、属性打分、比赛经验、身价与中文名的口径和来源'},
 };
 
 /* ---------- 全局状态 ---------- */
 const S = {
   data: null, saves: [], saveName: null, page: 'overview',
   squadSort: {key:'ca', dir:-1},
-  all: {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, sort:'ca', dir:-1, page:1, pageSize:60, cache:null},
+  all: {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, growth:'all', sort:'ca', dir:-1, page:1, pageSize:60, cache:null},
   xpSort: {key:'monthly', dir:-1},
   valSort: {key:'val', dir:-1},
   squadTab: 'roster',
   squadGroup: 'all',
+  growthXpMode: 'auto',
   calcBuilt: false, allBuilt: false, xpBuilt: false,
 };
+try{ const m = localStorage.getItem('fm27tv.gxp'); if(m) S.growthXpMode = m; }catch(e){}
 
 const $ = (sel, root=document) => root.querySelector(sel);
 const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
@@ -722,6 +740,190 @@ function xpEstimate(p, ctx){
 }
 
 /* =====================================================================
+   CA 成长幅度模型（估算模型，非游戏内部模拟器）
+   与 growth_model.py / plugin/GrowthModel.cs 参数完全一致
+   ===================================================================== */
+const GROWTH_GRADES = {S:'爆发成长', A:'高速成长', B:'稳健成长', C:'缓慢成长', D:'受限微增', E:'封顶停滞'};
+const GROWTH_SHORT  = {S:'爆发', A:'高速', B:'稳健', C:'缓慢', D:'微增', E:'封顶'};
+const GROWTH_REASON_LABEL = {
+  cap:'已硬顶封死', will_cap:'增长期内触顶', xp:'比赛经验不足', chars:'低职业/雄心刹车',
+  pa:'接近满 PA', bypass:'月突破豁免上限', pace:'正常推进'
+};
+const ADULT21_PTS_CURVE = [[0,0],[20,0.28],[40,0.30],[60,0.32],[80,0.42],[99,0.85],[100,1.62],[125,1.80],[150,1.80],[200,1.85]];
+const U18_PTS_CURVE = [[0,1.26],[60,1.26],[80,1.26],[99,1.30],[100,1.56],[125,2.72],[150,2.76],[200,2.78]];
+const AGE_SPEED_FACTOR = [[15,1.0],[16,0.92],[17,1.0],[18,1.05],[19,0.65],[20,0.92],[21,1.0],[22,0.88],[23,0.78],[24,0.72],[25,0.58],[26,0.45],[27,0.26],[28,0.09],[30,0.03],[31,0],[45,0]];
+const U18_AGE_FACTOR = [[15,1.0],[16,0.92],[17,1.0],[18,1.05],[19,1.0]];
+const GROWTH_SCENARIOS = [
+  {v:'auto', label:'自动（本队赛季实际月均 / 外队 100 分）'},
+  {v:'125',  label:'统一 125 分（接近满收益）'},
+  {v:'100',  label:'统一 100 分（Band 4 跃迁线）'},
+  {v:'60',   label:'统一 60 分（低量比赛）'},
+  {v:'20',   label:'统一 20 分（极低比赛）'},
+  {v:'0',    label:'统一 0 分（纯训练 / 免费青年档）'},
+];
+function lerpCurve(x, pts){
+  if(x <= pts[0][0]) return pts[0][1];
+  for(let i=1; i<pts.length; i++){
+    const x1 = pts[i][0], y1 = pts[i][1];
+    if(x <= x1){
+      const x0 = pts[i-1][0], y0 = pts[i-1][1];
+      return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+    }
+  }
+  return pts[pts.length-1][1];
+}
+function growthProMult(pro){ return pro <= 0 ? 1 : lerpCurve(pro, [[1,0.70],[5,0.70],[11,1.0],[14,1.15],[20,1.15]]); }
+function growthAmbMult(amb){ return amb <= 0 ? 1 : lerpCurve(amb, [[1,0.65],[10,1.0],[18,1.48],[20,1.48]]); }
+function growthBreakthroughProb(pro, pa, fac){
+  if(pro <= 9) return 0;
+  if(fac >= 17 && pro >= 15 && pa >= 180) return 1;
+  if(fac >= 17 || pa < 125) return (pro - 9) / 120;
+  return 0;
+}
+function growthRollScore(p, tf){
+  const pro = p.pro||0, amb = p.amb||0, det = p.det||0;
+  if(!(pro > 0 && amb > 0 && det > 0)) return null;
+  const score = (pro + amb + det)/3 - 4 + (tf > 0 ? tf/4 : 0) + ((p.mor || 10) - 10)/2;
+  return clamp(Math.trunc(score), 1, 20);
+}
+function growthFreeBandPts(age, pro){
+  if(!(age > 0 && age <= 18) || pro <= 0) return 0;
+  if(pro >= 15) return 100;
+  if(pro >= 6) return 80;
+  return age <= 17 ? 80 : 60;
+}
+function growthBaseMonthlyGain(age, ca, pa, effPts, pro, amb, t){
+  const headroom = pa > 0 ? clamp(Math.pow((pa - ca)/60, 0.4), 0.12, 1.0) : 1.0;
+  const raw = age <= 18
+    ? lerpCurve(effPts, U18_PTS_CURVE) * lerpCurve(age, U18_AGE_FACTOR)
+    : lerpCurve(effPts, ADULT21_PTS_CURVE) * lerpCurve(age, AGE_SPEED_FACTOR);
+  const tm = 0.94 + 0.012 * (t >= 1 ? t : 3);
+  return raw * headroom * growthProMult(pro) * growthAmbMult(amb) * tm;
+}
+function growthEstimate(p, xpPts){
+  const ca = Number(p.ca) || 0, pa = Number(p.pa) || 0, age = p.a || 0;
+  let t = (typeof p.t === 'number' && p.t >= 1 && p.t <= 5) ? p.t : 0;
+  const pro = p.pro || 0, amb = p.amb || 0, det = p.det || 0;
+  const tf = p.fac != null ? p.fac : (p.tf || 0);
+  if(pa <= 0 || ca <= 0 || age <= 0) return null;
+
+  let hardCap, capPct;
+  if(t >= 1){ hardCap = Math.floor(pa * CAP[t]); capPct = CAP[t]; }
+  else {
+    t = 0;
+    const rs = growthRollScore(p, tf);
+    const expPct = rs ? [0,0.70,0.75,0.85,0.95,1.0].reduce((acc, c, idx) => idx >= 1 ? acc + ODDS[rs][idx-1]/100 * c : acc, 0) : 0.88;
+    capPct = expPct;
+    hardCap = Math.floor(pa * expPct);
+  }
+  const charBrake = (pro > 0 && pro <= 3) || (amb > 0 && amb <= 3);
+  const mmin = (pro > 0 && amb > 0) ? Math.min(pro, amb) : 2;
+  const charCap = charBrake ? Math.floor(pa * (mmin === 1 ? 0.70 : 0.80)) : pa;
+  const effCap = Math.min(hardCap, charCap, pa);
+
+  const pbr = (pro > 0 && pro <= 3) ? 0 : growthBreakthroughProb(pro, pa, tf);
+  const eliteBypass = tf >= 17 && pro >= 15 && pa >= 180;
+  const xp = Math.max(0, Number(xpPts) || 0);
+  const proCapLocked = (pro > 0 && pro <= 3);
+
+  function simulate(months){
+    let c = ca, reachedCapMonth = null;
+    for(let m = 0; m < months; m++){
+      const ag = age + m/12;
+      let effPts = xp;
+      if(ag <= 18) effPts = Math.max(xp, growthFreeBandPts(Math.floor(ag), pro));
+      else if(ag < 21){
+        const fb = growthFreeBandPts(18, pro);
+        const probY = det > 0 ? det/20 : 0.5;
+        effPts = xp * (1 - probY) + Math.max(xp, fb) * probY;
+      }
+      const g = growthBaseMonthlyGain(ag, c, pa, effPts, pro, amb, t);
+      const aboveCap = c >= effCap - 1e-6;
+      let gain;
+      if(!aboveCap){
+        gain = Math.min(g, effCap - c);
+        if(pbr > 0 && !proCapLocked && gain > 0.85 * Math.max(g, 1e-6) && pa > effCap)
+          gain += Math.min(g * pbr * 0.82, (pa - effCap) * 0.5);
+      } else {
+        if(eliteBypass) gain = Math.min(g, Math.max(0, pa - c));
+        else if(pbr > 0 && !proCapLocked && pa > c) gain = Math.min(g * pbr * 0.82, pa - c);
+        else gain = 0;
+        if(reachedCapMonth === null) reachedCapMonth = m;
+      }
+      if(age >= 28 && xp < 60){
+        const decline = age >= 31 ? -0.12 : -0.05;
+        if(gain <= 0.05 || age >= 31) gain = Math.min(gain, decline);
+      }
+      c = Math.min(c + gain, pa);
+      if(c < ca) c = ca;
+    }
+    return {c, mCap: reachedCapMonth};
+  }
+  const ca12 = simulate(12).c;
+  const s24 = simulate(24);
+  const ca24 = s24.c, mCap = s24.mCap;
+  const round1 = v => Math.round(v * 10) / 10;
+  const d12 = round1(Math.max(0, ca12 - ca)), d24 = round1(Math.max(0, ca24 - ca));
+  const room = Math.max(0, effCap - ca), roomPA = Math.max(0, Math.floor(pa) - Math.floor(ca));
+
+  const grade = d24 >= 30 ? 'S' : d24 >= 20 ? 'A' : d24 >= 12 ? 'B' : d24 >= 5 ? 'C' : d24 >= 1.5 ? 'D' : 'E';
+  let reason;
+  if(charBrake && d24 < 10) reason = 'chars';
+  else if(eliteBypass || pbr >= 0.5) reason = 'bypass';
+  else if(ca >= effCap && pbr < 0.05 && roomPA >= 3) reason = 'cap';
+  else if(mCap !== null && ca24 >= effCap - 0.5 && effCap < pa - 4 && (t === 1 || t === 2 || t === 3 || t === 4 || charBrake)) reason = 'will_cap';
+  else if(room >= 6 && xp < 80 && age >= 19) reason = 'xp';
+  else if(roomPA < 6) reason = 'pa';
+  else reason = 'pace';
+
+  return {
+    grade, reason, label: GROWTH_GRADES[grade],
+    hardCap, capPct: Math.round(capPct * 1000) / 10, effCap,
+    charCap: charBrake ? charCap : null, room, roomPA,
+    pBr: Math.round(pbr * 10000) / 100, eliteBypass,
+    xpPts: round1(xp), ca12: round1(ca12), d12, ca24: round1(ca24), d24
+  };
+}
+function growthScenarioLabel(mode){
+  const s = GROWTH_SCENARIOS.find(x => x.v === mode);
+  return s ? s.label : mode;
+}
+function growthXpPointsFor(p, mode){
+  const m = mode || S.growthXpMode;
+  if(m === 'auto'){
+    if(p.mine && p.xpEst) return {pts: p.xpEst.monthly || 0, fromSeason: true};
+    return {pts: 100, fromSeason: false};
+  }
+  return {pts: Number(m), fromSeason: false};
+}
+function growthOf(p){
+  if(!p) return null;
+  const key = S.growthXpMode || 'auto';
+  if(!p._gCache) p._gCache = {};
+  if(!Object.prototype.hasOwnProperty.call(p._gCache, key)){
+    const info = growthXpPointsFor(p, key);
+    const g = growthEstimate(p, info.pts);
+    if(g){ g.fromSeasonXp = info.fromSeason; g.modeKey = key; }
+    p._gCache[key] = g;
+  }
+  return p._gCache[key];
+}
+function growthScenarioSelectHtml(){
+  return '<select class="growthXpSel">' + GROWTH_SCENARIOS.map(o =>
+    '<option value="'+o.v+'"'+(S.growthXpMode === o.v ? ' selected' : '')+'>'+esc(o.label)+'</option>'
+  ).join('') + '</select>';
+}
+function growthCell(p){
+  const g = growthOf(p);
+  if(!g) return '<span class="muted" title="PA 为范围码或基础数据不足，无法估算成长幅度">—</span>';
+  const tip = g.label + '（' + GROWTH_REASON_LABEL[g.reason] + '）｜有效顶 ' + g.effCap + ' / 档硬顶 ' + g.hardCap +
+    '｜2年 +' + g.d24.toFixed(1) + '（月经验 ' + g.xpPts.toFixed(1) + ' 分' + (g.fromSeasonXp ? '·赛季估算' : '·情景') + '）｜点击查看详情与多情景对比';
+  return '<div class="gr-cell" title="'+esc(tip)+'">'+
+    '<span class="gr-pill gr-'+g.grade+'">'+g.grade+' · '+GROWTH_SHORT[g.grade]+'</span>'+
+    '<span class="gr-sub">顶'+g.effCap+' · 2年+'+g.d24.toFixed(1)+'</span></div>';
+}
+
+/* =====================================================================
    数据预处理
    ===================================================================== */
 function prepare(data){
@@ -785,6 +987,7 @@ function prepare(data){
 
     // 比赛经验估算（仅本队有 ss 数据）
     p.xpEst = p.mine ? xpEstimate(p, data.xp_ctx) : null;
+    p._gCache = null;
   }
 }
 
@@ -867,6 +1070,7 @@ function sortRows(rows, key, dir){
       case 'tier': va = a.t; vb = b.t; break;
       case 'capCA': va = a.capCA == null ? -1 : a.capCA; vb = b.capCA == null ? -1 : b.capCA; break;
       case 'gap': va = a.gap == null ? -9999 : a.gap; vb = b.gap == null ? -9999 : b.gap; break;
+      case 'd24': { const ga = growthOf(a), gb = growthOf(b); va = ga ? ga.d24 : -1; vb = gb ? gb.d24 : -1; break; }
       case 'score': va = a.sc == null ? -1 : a.sc; vb = b.sc == null ? -1 : b.sc; break;
       case 'val': va = a.val || 0; vb = b.val || 0; break;
       case 'wage': va = a.wage || 0; vb = b.wage || 0; break;
@@ -933,7 +1137,7 @@ async function loadData(saveName, force){
     S.valSort = {key:'val', dir:-1};
     S.squadTab = 'roster';
   S.squadGroup = 'all';
-    S.all = {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, sort:'ca', dir:-1, page:1, pageSize:60, cache:null};
+    S.all = {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, growth:'all', sort:'ca', dir:-1, page:1, pageSize:60, cache:null};
     S.allBuilt = false; S.calcBuilt = false;
     try{ localStorage.setItem('fm27tv.save', json.save); }catch(e){}
     prepare(S.data);
@@ -1060,6 +1264,10 @@ function renderOverview(){
     if((p.pro > 0 && p.pro <= 3) || (p.amb > 0 && p.amb <= 3)){
       alerts.push({p, kind:'brake', w:4, tone:'red', title:'低职业 / 雄心刹车：' + dispName(p), desc:'职业素养 ' + p.pro + ' · 雄心 ' + p.amb + '（≤3 时 CA 会被额外压在 PA 的 60–90%）'});
     }
+    if(p.a >= 19 && p.a <= 22 && p.pa >= 120 && p.t >= 3 && p.xpEst && p.xpEst.monthly < 40){
+      alerts.push({p, kind:'xpsqueeze', w:1.5, tone:'warn', title:'U21 比赛经验不足：' + dispName(p),
+        desc: p.t + '档 · PA ' + p.pa + ' · ' + p.a + '岁，本季月均经验仅约 ' + p.xpEst.monthly.toFixed(0) + ' 分（目标 100–125 分）——易被 U18 挤占或梯队非正式赛经验折扣低，建议外租或给一线队正式比赛'});
+    }
     if(p.fac != null && p.fac >= 17 && p.pro >= 10){
       const elite = p.pro >= 15 && p.pa >= 180;
       const monthly = elite ? 100 : Math.max(0, (p.pro - 9) / 120 * 100);
@@ -1095,7 +1303,7 @@ function renderOverview(){
   '<div class="gap"></div>'+
   '<div class="ov-grid">'+
     '<div class="panel pad">'+
-      '<div class="sec-title"><h2>优先关注</h2><span class="hint">合同、卡档位、刹车与突破机会</span>'+(alerts.length?'<span class="right">共 '+alerts.length+' 条 · 显示前 '+shownAlerts.length+' 条</span>':'')+'</div>'+
+      '<div class="sec-title"><h2>优先关注</h2><span class="hint">合同、卡档位、U21 经验不足、刹车与突破机会</span>'+(alerts.length?'<span class="right">共 '+alerts.length+' 条 · 显示前 '+shownAlerts.length+' 条</span>':'')+'</div>'+
       alertsHtml+
     '</div>'+
     '<div style="display:flex;flex-direction:column;gap:12px;min-width:0">'+
@@ -1196,6 +1404,7 @@ function renderSquad(){
   '</div>'+
   '<div class="gap"></div>'+
   '<div class="panel">'+
+    '<div class="gxp-bar">成长幅度情景 ' + growthScenarioSelectHtml() + '<span class="muted" style="font-size:12px">主评级按 24 个月预期 CA 增量：S≥30 · A≥20 · B≥12 · C≥5 · D≥1.5 · E&lt;1.5；“顶X”为有效上限（档硬顶与低性格刹车取低）。</span></div>'+
     '<div class="table-wrap"><table class="grid" id="squadTable">'+
       '<thead><tr>'+
         th('球员', 'name', S.squadSort)+
@@ -1204,12 +1413,13 @@ function renderSquad(){
         th('隐藏档位', 'tier', S.squadSort)+
         th('档位上限 CA', 'capCA', S.squadSort)+
         '<th title="填充 = CA 占 PA；竖线 = 档位上限">CA / 档位上限</th>'+
+        th('成长幅度', 'd24', S.squadSort, '按 24 个月预期 CA 增量划分 S–E 成长幅度档；点击列头按 2 年增量排序')+
         th('状态', 'gap', S.squadSort)+
         th('身价 / 周薪', 'val', S.squadSort)+
         th('合同剩余', 'daysLeft', S.squadSort)+
         '<th>变化</th>'+
       '</tr></thead>'+
-      '<tbody>'+ (sorted.length ? sorted.map(squadRow).join('') : '<tr><td colspan="10" class="muted" style="text-align:center;padding:26px 0">该梯队暂无球员</td></tr>') +'</tbody>'+
+      '<tbody>'+ (sorted.length ? sorted.map(squadRow).join('') : '<tr><td colspan="11" class="muted" style="text-align:center;padding:26px 0">该梯队暂无球员</td></tr>') +'</tbody>'+
     '</table></div>'+
   '</div>'+
   '<p class="hint">球员默认显示中文名（来自游戏语言库，下方小字为英文原名）。点击任意一行在抽屉中查看完整详情（含 15 位置熟练度）。顶部可按<b>一线队 / U21 / U18</b> 分栏查看（按存档中球员所属梯队，而非仅按年龄）；分栏同时作用于“球员明细 / 比赛经验 / 合同与身价”三个子页。档位上限 CA = PA × 档位百分比（向下取整）；“高于现档上限”表示球员曾在更高档位拿到过 CA，重掷到低档后已获 CA 不回落。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。身价为存档当前值；合同剩余 ≤450 天进入贬值区。</p>';
@@ -1243,6 +1453,7 @@ function squadRow(p){
     '<td>'+tierPill(p)+'</td>'+
     '<td class="num">'+(p.capCA != null ? p.capCA : '—')+'</td>'+
     '<td>'+miniBar(p)+'</td>'+
+    '<td>'+growthCell(p)+'</td>'+
     '<td>'+statusCell(p)+'</td>'+
     '<td>'+valueCell(p)+'</td>'+
     '<td>'+contractCell(p)+'</td>'+
@@ -1277,6 +1488,12 @@ function renderAllShell(){
         '<div class="field-inline">年龄 <input id="allAgeMin" type="number" min="10" max="50" placeholder="最小"> – <input id="allAgeMax" type="number" min="10" max="50" placeholder="最大"></div>'+
         '<div class="field-inline">PA ≥ <input id="allPaMin" type="number" min="1" max="200" placeholder="如 140"></div>'+
         '<div class="field-inline">属性分 ≥ <input id="allScoreMin" type="number" min="0" max="374.5" step="1" placeholder="如 300"></div>'+
+        '<div class="field-inline">成长 <select id="allGrowth">'+
+          '<option value="all">全部评级</option><option value="SA">S+A 高成长</option>'+
+          '<option value="S">S 爆发</option><option value="A">A 高速</option><option value="B">B 稳健</option>'+
+          '<option value="C">C 缓慢</option><option value="D">D 微增</option><option value="E">E 封顶</option><option value="DE">D+E 低成长</option>'+
+        '</select></div>'+
+        '<div class="field-inline">经验情景 <span style="display:inline-block">' + growthScenarioSelectHtml() + '</span></div>'+
         '<div class="field-inline">身价 ≥ <select id="allValMin">'+
           '<option value="">不限</option><option value="1000000">£1M</option><option value="5000000">£5M</option><option value="10000000">£10M</option><option value="30000000">£30M</option></select></div>'+
         '<button class="btn small" id="allReset">重置筛选</button>'+
@@ -1295,6 +1512,7 @@ function renderAllShell(){
 
   $('#allSearch').addEventListener('input', debounce(e => { S.all.q = e.target.value; S.all.page = 1; renderAllTable(); }));
   $('#allStatus').addEventListener('change', e => { S.all.status = e.target.value; S.all.page = 1; renderAllTable(); });
+  $('#allGrowth').addEventListener('change', e => { S.all.growth = e.target.value; S.all.page = 1; renderAllTable(); });
   $('#allAgeMin').addEventListener('input', debounce(e => { S.all.ageMin = numOrNull(e.target.value); S.all.page = 1; renderAllTable(); }));
   $('#allAgeMax').addEventListener('input', debounce(e => { S.all.ageMax = numOrNull(e.target.value); S.all.page = 1; renderAllTable(); }));
   $('#allPaMin').addEventListener('input', debounce(e => { S.all.paMin = numOrNull(e.target.value); S.all.page = 1; renderAllTable(); }));
@@ -1312,8 +1530,8 @@ function renderAllShell(){
     S.all.page = 1; renderAllTable();
   });
   $('#allReset').addEventListener('click', () => {
-    S.all = {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, valMin:null, sort:S.all.sort, dir:S.all.dir, page:1, pageSize:60, cache:null};
-    $('#allSearch').value=''; $('#allStatus').value='all'; $('#allAgeMin').value=''; $('#allAgeMax').value=''; $('#allPaMin').value=''; $('#allScoreMin').value=''; $('#allValMin').value='';
+    S.all = {q:'', tiers:new Set(), status:'all', ageMin:null, ageMax:null, paMin:null, scoreMin:null, growth:'all', valMin:null, sort:S.all.sort, dir:S.all.dir, page:1, pageSize:60, cache:null};
+    $('#allSearch').value=''; $('#allStatus').value='all'; $('#allGrowth').value='all'; $('#allAgeMin').value=''; $('#allAgeMax').value=''; $('#allPaMin').value=''; $('#allScoreMin').value=''; $('#allValMin').value='';
     $$('#tierChips .chip').forEach(c => c.classList.toggle('on', c.dataset.tier === 'all'));
     renderAllTable();
   });
@@ -1335,6 +1553,13 @@ function filterAll(){
     if(f.status === 'capped' && !(p.st === 'capped' || p.st === 'over')) continue;
     if(f.status === 'growing' && p.st !== 'growing') continue;
     if(f.status === 'unrolled' && p.st !== 'unrolled') continue;
+    if(f.growth && f.growth !== 'all'){
+      const gg = growthOf(p);
+      if(!gg) continue;
+      if(f.growth === 'SA'){ if(gg.grade !== 'S' && gg.grade !== 'A') continue; }
+      else if(f.growth === 'DE'){ if(gg.grade !== 'D' && gg.grade !== 'E') continue; }
+      else if(gg.grade !== f.growth) continue;
+    }
     if(f.ageMin != null && p.a < f.ageMin) continue;
     if(f.ageMax != null && p.a > f.ageMax) continue;
     if(f.paMin != null && p.pa < f.paMin) continue;
@@ -1368,10 +1593,11 @@ function renderAllTable(){
     th('隐藏档位', 'tier', S.all)+
     th('档位上限 CA', 'capCA', S.all)+
     '<th>CA / 档位上限</th>'+
+    th('成长幅度', 'd24', S.all, '按 24 个月预期 CA 增量划分 S–E 成长幅度档；点击列头按 2 年增量排序')+
     th('状态', 'gap', S.all)+
     th('身价 / 周薪', 'val', S.all)+
   '</tr></thead><tbody>'+
-    (page.length ? page.map(allRow).join('') : '<tr><td colspan="10"><div class="empty">没有符合条件的球员，试试放宽筛选条件。</div></td></tr>')+
+    (page.length ? page.map(allRow).join('') : '<tr><td colspan="11"><div class="empty">没有符合条件的球员，试试放宽筛选条件。</div></td></tr>')+
   '</tbody></table>';
 
   $$('#allTable th.sortable').forEach(th => th.addEventListener('click', () => {
@@ -1392,13 +1618,14 @@ function allRow(p){
     '<td>'+tierPill(p)+'</td>'+
     '<td class="num">'+(p.capCA!=null?p.capCA:'—')+'</td>'+
     '<td>'+miniBar(p)+'</td>'+
+    '<td>'+growthCell(p)+'</td>'+
     '<td>'+statusCell(p)+'</td>'+
     '<td>'+valueCell(p)+'</td>'+
   '</tr>';
 }
 function exportAllCsv(){
   const rows = S.all.cache || filterAll();
-  const head = ['中文名','英文名','年龄','位置','俱乐部','CA','PA','属性分','强度参考','隐藏档位','档位上限占PA','档位上限CA','CA占PA比例','距档位上限','状态','身价','周薪','合同到期','剩余天数','上次档位变化'];
+  const head = ['中文名','英文名','年龄','位置','俱乐部','CA','PA','属性分','强度参考','隐藏档位','档位上限占PA','档位上限CA','CA占PA比例','距档位上限','状态','成长评级','成长说明','有效上限CA','成长主因','月突破概率%','12月预期CA','2年预期CA','2年CA增量','模型月经验分','身价','周薪','合同到期','剩余天数','上次档位变化'];
   const lines = [head.join(',')];
   for(const p of rows){
     let chg = '';
@@ -1409,6 +1636,9 @@ function exportAllCsv(){
       p.t>=0?p.t:'',
       p.cap!=null?Math.round(p.cap*100)+'%':'', p.capCA!=null?p.capCA:'',
       p.pa>0?(p.ratio*100).toFixed(1)+'%':'', p.gap!=null?p.gap:'', ST_LABEL[p.st]||'',
+      (growthOf(p) ? growthOf(p).grade + ' ' + growthOf(p).label : ''), (growthOf(p) ? growthOf(p).label : ''), (growthOf(p) ? growthOf(p).effCap : ''),
+      (growthOf(p) ? GROWTH_REASON_LABEL[growthOf(p).reason] : ''), (growthOf(p) ? growthOf(p).pBr : ''), (growthOf(p) ? growthOf(p).ca12 : ''),
+      (growthOf(p) ? growthOf(p).ca24 : ''), (growthOf(p) ? growthOf(p).d24 : ''), (growthOf(p) ? growthOf(p).xpPts : ''),
       p.val || '', p.wage || '', p.end || '', p.daysLeft != null ? p.daysLeft : '', chg
     ].map(v => {
       const s = String(v == null ? '' : v);
@@ -1850,16 +2080,34 @@ function renderAbout(){
     '<div class="formula">steps = max(1, floor(min(90, 分钟) / 5))\n        m ≥ 45：胜 +1 / 负 −1 / 当场最佳 +1\nF = (floor(avgCA / 10) + level + floor(oppRep / 500)) / 40 + 0.5\n        竞争性比赛 F ≥ 1.0；avgCA = 双方出场球员按分钟加权平均\nr = level / playedLevel（playedLevel=0 时为 1）\n        若 level ≥ playedLevel 且 appsAtLevel ≤ 59：r ×= 1.5 − 0.5 × appsAtLevel / 60\n        r 范围：竞争性 1.0–2.0；非竞争性 0.85–2.0\npoints = floor(F × r × steps)</div>'+
     '<p class="hint">月积分档位：&lt;20 无 · 20–39 0档 · 40–59 1档 · 60–79 2档 · 80–99 3档 · 100–124 4档 · 125–149 5档 · 150+ 6档。本应用的赛季/月均/上一场 XP 均为<b>估算</b>：赛事级别由参赛俱乐部平均声望估算（非官方赛事声望），avgCA 用本队前 16 人平均 CA 近似，r 按年龄保守取 1.0–1.5，逐场分布由赛季汇总近似；仅供相对比较。</p>'+
 
-    '<h3>五、合同与身价（FM27 代码 + 存档校验）</h3>'+
+    '<h3>五、CA 成长幅度模型（综合分档 S–E）</h3>'+
+    '<p>单一档位不能完整回答“这个球员未来两年大概还能长多少 CA”：同样是 5 档，28 岁和 17 岁、月比赛经验 20 分和 125 分差别极大；而 1–4 档球员还可能被低性格二次上限或“职业≤3 永不突破”卡住。因此本工具在<b>档位硬顶 + 低性格刹车 + 月突破概率 + 比赛经验月积分 + 性格/年龄速度乘区</b>之上做逐月模拟，主评级统一按 <b>24 个月预期 CA 增量 d24</b> 划分（避免 1 档球员“头一年涨得也快”被误评为高成长）：</p>'+
+    '<table class="simple"><thead><tr><th>评级</th><th>含义</th><th>24 个月预期 CA 增量 d24</th></tr></thead><tbody>'+
+      '<tr><td><span class="gr-pill gr-S">S · 爆发成长</span></td><td>爆发成长</td><td><b>≥ 30</b></td></tr>'+
+      '<tr><td><span class="gr-pill gr-A">A · 高速成长</span></td><td>高速成长</td><td><b>≥ 20</b>（&lt;30）</td></tr>'+
+      '<tr><td><span class="gr-pill gr-B">B · 稳健成长</span></td><td>稳健成长</td><td><b>≥ 12</b>（&lt;20）</td></tr>'+
+      '<tr><td><span class="gr-pill gr-C">C · 缓慢成长</span></td><td>缓慢成长</td><td><b>≥ 5</b>（&lt;12）</td></tr>'+
+      '<tr><td><span class="gr-pill gr-D">D · 受限微增</span></td><td>受限微增</td><td><b>≥ 1.5</b>（&lt;5）</td></tr>'+
+      '<tr><td><span class="gr-pill gr-E">E · 封顶停滞</span></td><td>封顶停滞</td><td><b>&lt; 1.5</b></td></tr>'+
+    '</tbody></table>'+
+    '<ul>'+
+      '<li><b>有效顶（顶 X）</b> = min（档位硬顶 floor(PA×70/75/85/95/100%)，低性格二次顶，PA）。职业或雄心 ≤3 时另受约 70%（任一为 1）或 80% PA 上限，且<b>职业 ≤3 永远无法突破</b>。表格同时显示“顶 X”和成因标签（硬顶封死 / 期内触顶 / 缺比赛 / 性格刹车 / 接近 PA / 突破豁免 / 正常推进）。</li>'+
+      '<li><b>月突破概率</b>：设施 ≥17、职业 ≥15、PA ≥180 → 每月 100% 突破；设施 &lt;17 且 PA ≥125 → 概率 0；其余（设施 ≥17 或 PA &lt;125）→ (职业−9)/120。突破只临时抬高当月目标，不改档位字节。</li>'+
+      '<li><b>月比赛经验分情景</b>：默认“自动”下，<b>本队球员</b>采用其本赛季估算月均经验（含非竞争性比赛折扣；无赛季出场则为 0 分），<b>外队球员</b>默认按 100 分情景。可用页面上方“经验情景”下拉框统一改为 125 / 100 / 60 / 20 / 0 分做横向对比。</li>'+
+      '<li><b>免费青年档与性格速度</b>：U18 按职业素养享受免费月积分（Pro15+ 按 100 分、Pro6–14 按 80 分、Pro≤5 按年龄 80/60 分），19–20 岁每月以 det/20 概率享受青年待遇（按期望折算）；性格速度乘区职业 1–5 ×0.70、14+ ×1.15，雄心 1 ×0.65、18+ ×1.48。</li>'+
+      '<li><b>证据边界</b>：档位硬顶/突破规则、性格乘区来自 FM27 社区逆向与存档实测；而“月积分 → CA/月”曲线、免费青年档细节与年龄衰减曲线主要来自 LightningFlik 对 <b>FM24</b> 的测试台研究，并按公开 5 年实测曲线（CA57/PA166 第 12/24 月 ≈97.2/118.1，本模型给出 95.9/118.4）校准。模型不含伤病与随机掉 CA，<b>只作幅度档位参考，不是精确预言</b>。</li>'+
+      '<li><b>游戏内实时显示</b>：项目 <span class="mono">plugin/</span> 目录另附可选的 BepInEx 游戏内插件（FM27GrowthOverlay），直接在 CA/PA 星星旁与球员头部显示实时档位、有效顶与成长评级（F8 开关，只读内存）。</li>'+
+    '</ul>'+
+    '<h3>六、合同与身价（FM27 代码 + 存档校验）</h3>'+
     '<p>caiograco 2026-12-04 研究（与 107,838 名球员 97.8% 吻合；27.2.0 更新后部分数值可能变）：每天重算 1/7 球员；顺序为 声望→国家价格表（权重最大）→ 位置（进攻 1.0 / 中场 0.95 / 后卫 0.9 / 门将 0.75）→ 年龄（30 岁后跌，门将 32）→ 合同（剩余 &lt;450 天逐日下调）→ 球队定位（明星 1.2 / 主力 1.0 / 轮换 0.9）→ 出场时间（+0.1 ~ −0.35）→ 24 岁及以下至少抬到球探潜力估值 → 低于约 1,000 归零。本应用只显示存档当前身价/周薪与规则标签，不重算价格（缺少各国价格表）。</p>'+
 
-    '<h3>六、位置熟练度（FM27 引擎实测）</h3>'+
+    '<h3>七、位置熟练度（FM27 引擎实测）</h3>'+
     '<p>caiograco 2026-11-25 用 2 万组随机配置测试：熟练度 <b>≥16 无可测代价</b>，15 起出现（很小），10 时单名外场约 −0.04 xPts/场（≈1.4 分/赛季）；全队+门将 10 约 −0.35 xPts、−0.64 分/场；门将单独 10 约 −0.27 分/场、多丢 0.42 球；前锋代价最大（10 时约 1.9 分/赛季）；外场代价在 10 以下不再加深，门将一直加深到 5。引擎读取的是战术位置对应的熟练度。本页不再单独列出位置熟练度矩阵，仍可在每名球员的详情抽屉里查看 15 个位置评分。</p>'+
 
-    '<h3>七、中文名（游戏语言库）</h3>'+
+    '<h3>八、中文名（游戏语言库）</h3>'+
     '<p>球员中文名来自玩家本机游戏安装目录的 <span class="mono">shared/data/database/db/&lt;版本&gt;/&lt;版本&gt;_fm/lang_db.dat</span> 中的中文姓名表。该表有两类记录：<b>组合名记录</b>（多别名，如 <span class="mono">Nico / Paz</span> ↔ 尼科·帕斯、<span class="mono">Jorge / Lopes / Jorge Lopes</span> ↔ 若热·洛佩斯）保存的是某位球员的完整常用名译法，本应用优先按整名匹配；<b>单别名记录</b>（如 Haaland ↔ 哈兰德）才是逐词翻译的零件。之前把组合名里的单词也混进单词词典，正是中文名与游戏不一致的根源；现已分开。同名多译时取出现次数最多、用字最常见的译法，并对少量已对照游戏内显示确认的词条做了校正（如 Hao→郝、Quinn→坎、Jorge→若热）。日/韩/中球员按“姓+名”顺序拼成（郝刚、孙兴慜、久保建英）。界面始终同时保留英文原名，搜索支持中英文；可在 <span class="mono">work/cn_overrides.json</span> 中覆盖任意词条或整名。找不到游戏语言库时自动回退为英文名。</p>'+
 
-    '<h3>八、数据与证据强度</h3>'+
+    '<h3>九、数据与证据强度</h3>'+
     '<ul>'+
       '<li><b>档位、属性打分、位置熟练度、身价标签</b>：基于存档真实字段或社区已校验规则，可放心参考。</li>'+
       '<li><b>比赛经验 XP</b>：公式来自 FM24 代码与实机验证（LightningFlik 注明 FM24 only），FM27 未验证且本应用做了近似，请看作相对指标。</li>'+
@@ -1867,7 +2115,7 @@ function renderAbout(){
       '<li>数据读取：fmsave 0.26.2 对 FM27 27.2.1 按未验证构建借用布局；CA/PA 100% 读出，档位字节为固定偏移直读并已统计校验。</li>'+
     '</ul>'+
 
-    '<h3>九、来源</h3>'+
+    '<h3>十、来源</h3>'+
     '<div class="src">'+
       '• FM-Arena 原帖：The hidden, variable, probabilistic cap to CA growth（2026-11-13）<br>'+
       '&nbsp;&nbsp;<a href="https://fm-arena.com/threads/the-hidden-variable-probabilistic-cap-to-ca-growth.115" target="_blank" rel="noopener">fm-arena.com/threads/…-ca-growth.115</a><br>'+
@@ -1894,6 +2142,59 @@ function renderAbout(){
    抽屉：球员详情
    ===================================================================== */
 let drawerUid = null;
+function growthAdviceText(p, g){
+  const tips = [];
+  const tf = p.fac != null ? p.fac : (p.tf || 0);
+  if(g.reason === 'chars') tips.push('职业素养或雄心 ≤3 触发了性格二次刹车：有效顶被压到约 70–80% PA，且职业 ≤3 时<b>永远无法靠月突破绕过</b>。若年龄小且其他条件好，可等待换档重掷机会，否则按低上限预期培养。');
+  else if(g.reason === 'cap') tips.push('当前 CA 已顶到有效上限且月突破通道基本关闭（'+(tf < 17 && p.pa >= 125 ? '训练设施 '+tf+' <17 且 PA≥125 时突破概率为 0' : '职业素养偏低导致突破概率极低')+'）。想继续涨 CA，主要靠：<b>新合同生效日/转会等重掷升档</b>，或改善设施与职业素养后的突破。');
+  else if(g.reason === 'will_cap') tips.push('增长期内会触到当前档位硬顶（'+g.hardCap+'，或性格刹车顶 '+g.charCap+'）。已得 CA 不会因降档丢失，可在合同快到期或谈新约生效日前后利用<b>替换式重掷</b>争取升档；切勿随便挂牌（只降不升）。');
+  else if(g.reason === 'xp') tips.push('模型给定的月比赛经验分仅 <b>'+g.xpPts.toFixed(1)+'</b> 分（低于 80 分区间），距离解除属性月增长限制的 <b>100 分（Band 4）</b>缺口明显。优先安排<b>正式比赛首发</b>或<b>外租到能打主力的球队</b>；梯队非正式比赛（经验 F 无 1.0 下限、级别加成低）攒分效率远低于一线队正式比赛。');
+  else if(g.reason === 'bypass') tips.push(g.eliteBypass ? '满足 <b>设施≥17 + 职业≥15 + PA≥180</b>：每月 100% 突破硬顶，档位上限几乎形同虚设，只要保持出场与训练就能一路朝 PA 冲刺。' : '当前月突破概率约 <b>'+g.pBr.toFixed(1)+'%</b>，每月有小概率临时突破档位上限，因此长期顶可略高于档硬顶（但突破不会改写档位字节本身）。');
+  if(!tips.length){
+    if(g.grade === 'S' || g.grade === 'A') tips.push('档位、年龄、性格与月经验组合良好，属于当前情景下最值得保证比赛时间、重点培养的对象。');
+    else if(g.reason === 'pa') tips.push('距离 PA 天花板已不足 6 点，基本练满；后续重点转向保持状态、延长巅峰与避免降级。');
+    else tips.push('按当前设定稳步成长，没有出现极端刹车；可参考下方多情景表，比较增加比赛时间后的收益。');
+  }
+  if(p.mine && p.ss && p.ss.nc && p.a > 18)
+    tips.push('<b>本队实证提示：</b>该球员本赛季出场统计被记为<b>非竞争性比赛</b>（U21 赛事常见），比赛经验 F 值没有 1.0 下限；当前月均经验仅约 '+g.xpPts.toFixed(1)+' 分，若转为一线队正式比赛或外租踢职业联赛正式比赛，成长评级可能明显上调。');
+  if(tf < 17 && p.pa >= 125 && p.pro > 9 && !g.eliteBypass)
+    tips.push('本队/所属队训练设施 <b>'+tf+'</b>（&lt;17）且 PA ≥125：月突破概率为 <b>0</b>。对 PA≥125 的 1–4 档球员而言，提升训练设施到 17 以上是打开突破通道的前提。');
+  if(g.xpPts < 80 && p.a < 28){
+    const g100 = growthEstimate(p, 100);
+    if(g100) tips.push('若给予充足正式比赛（按 <b>100 分/月</b>情景），该球员可升至 <b>'+g100.grade+'（'+g100.label+'）</b>、2 年预期增量约 <b>+'+g100.d24.toFixed(1)+'</b> CA（见下方情景对比表）。');
+  }
+  return tips.map(t => '• '+t).join('<br>');
+}
+function growthCard(p){
+  const g = growthOf(p);
+  if(!g) return '<div class="card"><h3>CA 成长幅度评估</h3><p class="hint" style="margin:0">PA 为范围码（游戏未给出精确 PA）或年龄/CA 数据不足，无法量化成长幅度；可参考上方档位概率与属性分。</p></div>';
+  const scenRows = [[0,'0 分 · 几乎无比赛'],[60,'60 分 · 低量正式比赛'],[100,'100 分 · Band 4 跃迁线'],[125,'125 分 · 接近满收益']].map(([pts, lab]) => {
+    const r = growthEstimate(p, pts);
+    if(!r) return '';
+    const cur = Math.abs(r.xpPts - g.xpPts) < 0.05;
+    return '<tr'+(cur?' style="background:#eef6f1"':'')+'><td>'+lab+'</td><td class="num">'+r.ca12.toFixed(1)+' (+'+r.d12.toFixed(1)+')</td><td class="num">'+r.ca24.toFixed(1)+' (+'+r.d24.toFixed(1)+')</td><td><span class="gr-pill gr-'+r.grade+'">'+r.grade+' · '+GROWTH_SHORT[r.grade]+'</span></td></tr>';
+  }).join('');
+  const xpSrc = g.fromSeasonXp ? ('本队本赛季月均经验估算 '+g.xpPts.toFixed(1)+' 分') : (g.modeKey === 'auto' ? '外队/默认情景 100 分' : ('情景设定 '+g.xpPts.toFixed(0)+' 分/月'));
+  return '<div class="card">'+
+    '<h3>CA 成长幅度评估（综合档位 · 性格 · 设施突破 · 比赛经验）</h3>'+
+    '<div class="gr-hero"><span class="gr-pill gr-'+g.grade+'">'+g.grade+' · '+g.label+'</span>'+
+      '<span class="gr-big">2 年预期 +' + g.d24.toFixed(1) + ' CA</span>'+
+      '<span class="muted" style="font-size:12.5px">（12 个月 → '+g.ca12.toFixed(1)+'，+'+g.d12.toFixed(1)+'；当前 CA '+p.ca+'）</span></div>'+
+    '<div class="kv-grid">'+
+      kv('有效成长顶（顶 X）', g.effCap, '(硬顶 '+g.hardCap+')')+
+      kv('档位硬上限', g.hardCap, '('+g.capPct+'% PA)')+
+      kv('月突破概率', g.pBr.toFixed(2), '%')+
+      kv('距有效上限空间', g.room, 'CA')+
+      kv('距 PA 剩余空间', g.roomPA, 'CA')+
+      kv('模型月经验分', g.xpPts.toFixed(1), '分/月')+
+    '</div>'+
+    '<p class="hint" style="margin:8px 0 4px"><b>主因：</b>'+GROWTH_REASON_LABEL[g.reason]+' ｜ <b>经验口径：</b>'+esc(xpSrc)+' ｜ <b>训练设施：</b>'+(p.fac != null ? p.fac : (p.tf||'—'))+' ｜ 职业 '+p.pro+' / 雄心 '+p.amb+' / 决心 '+p.det+'。</p>'+
+    '<p style="font-size:12.5px;line-height:1.75;margin:6px 0 8px">'+growthAdviceText(p, g)+'</p>'+
+    '<h4 style="margin:10px 0 6px;font-size:12.5px;color:var(--ink-2)">不同比赛经验情景下的成长对比</h4>'+
+    '<table class="simple"><thead><tr><th>月比赛经验情景</th><th>12 月后 CA (增量)</th><th>24 月后 CA (增量)</th><th>2 年成长评级</th></tr></thead><tbody>'+scenRows+'</tbody></table>'+
+    '<p class="hint" style="margin-top:6px">注：本表为估算模型（性格与年龄速度来自 LightningFlik FM24 测试台、档位硬顶与突破规则已在 FM27 存档/代码层面交叉验证）。模型只预测 CA 增长趋势，<b>不预测随机掉 CA、伤病停赛与性格事件重掷</b>；“突破”只临时抬高当月目标上限，不改档位字节。切顶部“成长幅度情景”下拉框可改变全表评级口径。</p>'+
+  '</div>';
+}
 function attrScoreCard(p){
   if(p.gk){
     return '<div class="card"><h3>属性打分（权重表 v20261225）</h3>'+
@@ -2082,6 +2383,7 @@ function openDrawer(uid){
           kv('已兑现 PA', p.pa>0?pctTxt(p.ratio):'—')+
         '</div>'+
       '</div>'+
+      growthCard(p)+
       attrScoreCard(p)+
       xpCard(p)+
       posCard(p)+
@@ -2159,6 +2461,13 @@ function bindGlobal(){
   $('#loadCancel').addEventListener('click', () => showLoading(false));
   $('#drawerBackdrop').addEventListener('click', closeDrawer);
   document.addEventListener('keydown', e => { if(e.key === 'Escape') closeDrawer(); });
+  document.addEventListener('change', e => {
+    if(e.target && e.target.classList && e.target.classList.contains('growthXpSel')){
+      S.growthXpMode = e.target.value;
+      try{ localStorage.setItem('fm27tv.gxp', S.growthXpMode); }catch(err){}
+      renderAllViews();
+    }
+  });
 }
 // 打包为 exe 时提供“退出程序”入口（exe 无控制台窗口，需要有地方关掉后台服务）
 async function checkFrozen(){

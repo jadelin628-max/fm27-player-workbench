@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>FM27GrowthOverlay</AssemblyName>
+    <RootNamespace>FM27GrowthOverlay</RootNamespace>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DebugType>none</DebugType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- Compile-time references: BepInEx core + the interop assemblies BepInEx generates for FM27.
+         Pass -p:GameDir="D:\steam\steamapps\common\Football Manager 27" (or your own FM27 path) when building. -->
+    <BepCore Condition="'$(BepCore)' == '' And '$(GameDir)' != ''">$(GameDir)/BepInEx/core</BepCore>
+    <Interop Condition="'$(Interop)' == '' And '$(GameDir)' != ''">$(GameDir)/BepInEx/interop</Interop>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="AttributeScore.cs" />
+    <Compile Include="GrowthModel.cs" />
+    <Compile Include="Labels.cs" />
+    <Compile Include="Logic.cs" />
+    <Compile Include="Memory.cs" />
+    <Compile Include="MemoryScan.cs" />
+    <Compile Include="Plugin.cs" />
+    <Compile Include="SaveCache.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="$(BepCore)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepCore)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(BepCore)/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(BepCore)/Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(BepCore)/0Harmony.dll" Private="false" />
+    <Reference Include="$(Interop)/*.dll" Exclude="$(Interop)/netstandard.dll" Private="false" />
+  </ItemGroup>
+</Project>

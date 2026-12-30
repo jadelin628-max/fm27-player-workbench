@@ -11,8 +11,15 @@ __pycache__/
 /build_out/
 *.exe
 *.spec
+plugin/bin/
+plugin/obj/
+plugin/tests/bin/
+plugin/tests/obj/
 
 # 测试 / 编辑器临时文件
 .chrome-qa/
 .idea/
 .vscode/
+
+# 本地编译输出的插件 DLL
+/FM27GrowthOverlay.dll
