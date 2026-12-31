@@ -35,7 +35,8 @@ namespace FM27GrowthOverlay
         public bool AgeFromCache, AgeFromGame, XpFromSeason, FacilitiesFromCache, FacilitiesFromGame, CacheMatched, XpNonComp, NameFromGame;
         public string PlayerName = "", ClubName = "", XpNote = "";
         public GrowthInput GrowthInput; // exact input used for Estimate (for multi-scenario comparison)
-        public double Score = -1;
+        public double Score = -1;      // normalized 0..200 (or -1 for GK)
+        public double RawScore = -1;   // raw 0..374.5 from the original weight table
         public GrowthResult Growth;
     }
 
@@ -249,7 +250,8 @@ namespace FM27GrowthOverlay
                 ? "按本赛季出场表现折算，平均每月比赛经验约 " + s.XpPoints.ToString("0.0") + " 分"
                 : "每月比赛经验按 " + s.XpPoints.ToString("0.0") + " 分估算（可在插件配置 ScenarioPoints 修改；下方附 4 种比赛强度对比）";
 
-            s.Score = AttributeScore.ScoreOf(s.Sa, s.IsGk);
+            s.RawScore = AttributeScore.ScoreOf(s.Sa, s.IsGk);
+            s.Score = s.RawScore >= 0 ? AttributeScore.Normalize(s.RawScore) : -1;
             s.GrowthInput = pa > 0 ? new GrowthInput
             {
                 Ca = ca, Pa = pa, Tier = s.Tier, Age = s.Age,

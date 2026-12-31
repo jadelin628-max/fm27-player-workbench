@@ -26,17 +26,15 @@ namespace FM27GrowthOverlay
         static string F2(double v) => v.ToString("0.00", IC);
         static string W(double v) => v.ToString("0.#", IC);
         static string W3(double v) => v.ToString("0.###", IC);
-        static string I(int v) => v.ToString(IC);
-
-        static readonly string[] PosNamesZh =
-        {
-            "门将", "清道夫", "左后卫", "中后卫", "右后卫", "后腰", "左中场", "中前卫",
-            "右中场", "左前腰", "前腰", "右前腰", "前锋", "左翼卫", "右翼卫"
-        };
 
         static string GradeName(string grade) => Logic.GradeLabel(grade);
+        static string TierPctText(double capPct) => W(capPct) + "%";
 
-        static string TierPctText(double capPct) => F1(capPct).TrimEnd('0').TrimEnd('.') + "%";
+        static string RollOddsText(int[] row)
+        {
+            if (row == null || row.Length < 5) return "暂无";
+            return row[0] + "%、" + row[1] + "%、" + row[2] + "%、" + row[3] + "%、" + row[4] + "%";
+        }
 
         // Short, friendly coaching advice in natural Chinese.
         static List<string> AdviceLines(PlayerSnapshot s, GrowthResult g)
@@ -53,7 +51,7 @@ namespace FM27GrowthOverlay
                     tips.Add("他已经顶到了当前上限，而每月突破上限的概率太低，所以基本练不动了。" +
                              (tf < 17 && pa >= 125
                                  ? $"想突破需要更好的训练条件：他的训练设施是 {tf}（低于 17），而 PA 在 125 以上，这两样凑在一起月突破概率是 0。"
-                                 : "主要靠新合同谈妥后的重掷升档来抬高上限。"));
+                                 : "主要靠新合同生效日的重掷升档来抬高上限。"));
                     break;
                 case "will_cap":
                     tips.Add($"按现在的练法，他两年内会碰到目前上限（CA {g.HardCap}）。已经练上去的 CA 不会因为以后掉档而消失；等合同快到期或谈新合同时，升档会更有利。");
@@ -74,10 +72,10 @@ namespace FM27GrowthOverlay
                 else if (g.Reason == "pa")
                     tips.Add("他的 CA 已经很接近 PA 天花板了，基本练满；接下来重点是保持状态、别让他受伤下滑。");
                 else
-                    tips.Add("他目前没有遇到特别卡脖子的限制，按正常节奏培养即可。可以看看下面「多踢比赛」的对比，多给上场时间会更有收获。");
+                    tips.Add("他目前没有遇到特别卡脖子的限制，按正常节奏培养即可。可以看看下面「比赛经验情景对比」，多给上场时间会更有收获。");
             }
             if (s.XpNonComp && s.Age > 18)
-                tips.Add("提醒：他本赛季的比赛统计大多来自非正式赛事（比如 U21 梯队赛），这类比赛给的经验系数偏低。转成一线队正式比赛或外租踢联赛，成长速度往往能明显提一档。");
+                tips.Add("提醒：他本赛季的比赛统计大多来自非正式赛事（比如友谊赛），这类比赛给的经验系数偏低。转成一线队正式比赛或外租踢联赛，成长速度往往能明显提一档。");
             if (tf < 17 && pa >= 125 && s.Pro > 9 && !g.EliteBypass)
                 tips.Add($"额外提醒：他所在环境训练设施为 {tf}，而 PA ≥ 125；设施不到 17 时这类球员月突破概率为 0，改善训练设施是打开上限的前提。");
             if (g.XpPoints < 80 && s.Age < 28)
@@ -108,7 +106,6 @@ namespace FM27GrowthOverlay
                 if (g.CharBrake)
                     list.Add(new ReportLine($"性格限制：职业 {s.Pro} 或雄心 {s.Amb} 太低，额外把上限压到了 {g.CharCap.Value} CA", "#FCA5A5"));
                 list.Add(new ReportLine($"综合上限取最小值：最终有效上限 = {g.EffCap} CA（距当前还差 {g.Room} CA），每月突破概率 {F2(g.PBr)}%", "#FBBF24"));
-
                 list.Add(new ReportLine($"每月成长速度怎么算：{F1(g.XpPoints)} 分比赛经验对应基准增长，再乘上年龄、离顶距离、职业素养、雄心、档位的修正系数，本月理论速度约 {F2(g.BaseMonthlyNow)} CA/月", "#D1D5DB"));
             }
             else
@@ -117,7 +114,7 @@ namespace FM27GrowthOverlay
             }
 
             if (!s.IsGk && s.Score >= 0)
-                list.Add(new ReportLine($"属性打分：{F1(s.Score)} 分 / 满分 374.5 分（{ScoreLevelShort(s.Score)}）", "#C4B5FD"));
+                list.Add(new ReportLine($"属性打分：{F1(s.Score)} 分 / 满分 200 分（{AttributeScore.ScoreLevel(s.Score)}）", "#C4B5FD"));
             else if (s.IsGk)
                 list.Add(new ReportLine("属性打分：门将不适用这套打分表，所以不计分。", "#9CA3AF"));
 
@@ -126,30 +123,22 @@ namespace FM27GrowthOverlay
             return list;
         }
 
-        static string ScoreLevelShort(double sc)
-        {
-            string lv = AttributeScore.ScoreLevel(sc);
-            return lv.Contains("争冠级别") ? lv : "低于 240 分参考线";
-        }
+        static int RollScoreRaw(double v) => (int)Math.Max(1, Math.Min(20, (int)v));
 
-        // Full window report: plain Chinese sections + explicit math formulas with substituted numbers.
+        // Full window report: structure and wording follow the user's reviewed Sample A.
         public static List<ReportLine> BuildWindow(PlayerSnapshot s)
         {
             var list = new List<ReportLine>();
             var g = s.Growth;
 
             // 1. Conclusion
-            list.Add(ReportLine.Section("一、先看结论：他能练到多高、练多快"));
+            list.Add(ReportLine.Section("一、结论"));
             if (g != null)
             {
                 list.Add(new ReportLine($"成长评级 {g.Grade}（{GradeName(g.Grade)}）：2 年后预计 CA {F1(g.Ca24)}（比现在 +{F1(g.D24)}）", Logic.GradeColorHex(g.Grade), 14));
                 list.Add(new ReportLine($"1 年后预计：CA {F1(g.Ca12)}（比现在 +{F1(g.D12)}）。主要限制因素：{PlainReason(g.Reason)}。", "#FBBF24"));
                 list.Add(new ReportLine($"有效成长上限 = {g.EffCap} CA（目前 CA {s.Ca}，还差 {g.Room} CA 到上限；离他的 PA {s.Pa} 上限还差 {g.RoomPa} CA）"));
                 list.Add(new ReportLine("评级怎么分：只看两年净涨的 CA —— 涨 30 分以上是 S（爆发），20–30 是 A（高速），12–20 是 B（稳健），5–12 是 C（缓慢），1.5–5 是 D（微增），不到 1.5 是 E（封顶）。"));
-                string ageSrc = s.AgeFromGame ? "直接从游戏读取" : (s.AgeFromCache ? "工作台存档匹配" : "插件默认年龄");
-                string tfSrc = s.FacilitiesFromGame ? "直接读取所属俱乐部" : (s.FacilitiesFromCache ? "工作台存档匹配" : "插件默认值");
-                list.Add(new ReportLine($"基础资料：{s.Age} 岁（{ageSrc}），训练设施 {s.Facilities}（{tfSrc}），职业素养 {s.Pro}、雄心 {s.Amb}、意志力 {s.Det}、抗压 {s.Pressure}、士气 {s.Morale}（游戏内均为 1–20 分制）。"));
-                list.Add(ReportLine.Muted("数据说明：" + s.XpNote + "。CA 和 PA 直接读自游戏运行内存，只读不改。"));
             }
             else
             {
@@ -159,34 +148,21 @@ namespace FM27GrowthOverlay
             if (g != null)
             {
                 // 2. Advice
-                list.Add(ReportLine.Section("二、培养建议（怎么做能让他涨得更快）"));
+                list.Add(ReportLine.Section("二、培养建议"));
                 foreach (var tip in AdviceLines(s, g))
                     list.Add(new ReportLine("· " + tip, "#FDE68A", 12));
 
                 // 3. Caps
-                list.Add(ReportLine.Section("三、成长上限是怎么算出来的？（档位与性格限制）"));
+                list.Add(ReportLine.Section("三、成长上限"));
                 list.Add(new ReportLine("球员潜力有一个隐藏的「档位」，档位决定了正常训练最多能练到 PA（潜力上限）的百分之多少：1 档 70%，2 档 75%，3 档 85%，4 档 95%，5 档 100%。"));
+                list.Add(new ReportLine("档位上限公式：档位上限 = 向下取整(PA × 档位比例)。"));
                 if (s.Tier >= 1)
                 {
-                    list.Add(new ReportLine("档位上限公式：档位上限 = PA × 档位比例，算出来有小数就舍掉（向下取整）。"));
                     list.Add(new ReportLine($"代入数值：{s.Pa} × {TierPctText(g.CapPct)} = {(s.Pa * g.CapPct / 100.0).ToString("0.00", IC)} → 向下取整 = {g.HardCap} CA（他是 {s.Tier} 档）", "#A7F3D0"));
                 }
                 else
                 {
-                    list.Add(new ReportLine("他目前「未定档」，游戏会在特定时机掷一次骰子决定档位。模型用性格、设施和士气算出一个「抽签分」（1 到 20 分），再查对应概率表估算各档概率："));
-                    list.Add(new ReportLine("抽签分 = (职业素养 + 雄心 + 意志力) ÷ 3 − 4 + 训练设施 ÷ 4 + (士气 − 10) ÷ 2（先取整数部分，再夹在 1 到 20 之间）"));
-                    if (g.RollScore.HasValue && g.RollOdds != null)
-                    {
-                        var r = g.RollOdds;
-                        double rawScore = (s.Pro + s.Amb + s.Det) / 3.0 - 4.0 + (s.Facilities / 4.0) + (s.Morale - 10) / 2.0;
-                        list.Add(new ReportLine($"代入：({s.Pro} + {s.Amb} + {s.Det}) ÷ 3 − 4 + {s.Facilities} ÷ 4 + ({s.Morale} − 10) ÷ 2 = {rawScore.ToString("0.00", IC)} → 取整后抽签分 = {g.RollScore.Value} 分", "#D1D5DB"));
-                        list.Add(new ReportLine($"抽中 1 到 5 档的概率分别是：{r[0]}%、{r[1]}%、{r[2]}%、{r[3]}%、{r[4]}%。"));
-                        list.Add(new ReportLine($"期望上限比例 = 各档概率 × 对应比例后相加 = {TierPctText(g.CapPct)}，因此期望上限 ≈ 向下取整({s.Pa} × {g.CapPct / 100.0:0.0000}) = {g.HardCap} CA（注意：只是概率平均值，实际抽到几档就是几档）。", "#A7F3D0"));
-                    }
-                    else
-                    {
-                        list.Add(new ReportLine($"性格或士气数据不全，按平均期望比例 {TierPctText(g.CapPct)} 估算，期望上限约 {g.HardCap} CA。", "#A7F3D0"));
-                    }
+                    list.Add(new ReportLine($"他目前「未定档」：按下方抽签分估算的期望上限比例约 {TierPctText(g.CapPct)}，期望上限 ≈ 向下取整({s.Pa} × {g.CapPct / 100.0:0.0000}) = {g.HardCap} CA（只是概率平均值，实际掷出几档就是几档）。", "#A7F3D0"));
                 }
 
                 list.Add(new ReportLine("性格限制（额外压低上限）：如果职业素养 ≤ 3 或 雄心 ≤ 3，上限会被额外压低。两者中较低的数值是 1 时压到 PA 的 70%，是 2 或 3 时压到 PA 的 80%；否则不压低。"));
@@ -194,11 +170,23 @@ namespace FM27GrowthOverlay
                 list.Add(new ReportLine($"代入：职业素养 {s.Pro}、雄心 {s.Amb} → {(g.CharBrake ? $"触发限制，性格上限 = {s.Pa} × {(g.CharCap == (int)Math.Floor(s.Pa * 0.70) ? "70%" : "80%")}，取整为 {charCapVal} CA" : "没有触发性格限制，性格上限就等于 PA")}"));
                 list.Add(new ReportLine($"最终有效上限 = min(档位上限, 性格上限, PA)，也就是取这几者里最小的数 = min({g.HardCap}, {charCapVal}, {s.Pa}) = {g.EffCap} CA", "#A7F3D0"));
 
-                // 4. Breakthrough
-                list.Add(ReportLine.Section("四、能不能突破档位上限？（每月突破概率）"));
-                list.Add(new ReportLine("规则很直白（满足第一条先看职业，再看高级条件）："));
-                list.Add(new ReportLine("· 职业素养 ≤ 3：突破概率 = 0%（职业素养太低，锁死突破）"));
-                list.Add(new ReportLine("· 同时满足 设施 ≥ 17、职业素养 ≥ 15、PA ≥ 180：突破概率 = 100%（顶级直通，直接朝满 PA 练）"));
+                // Tier roll formula & reroll odds (requested placeholders filled)
+                double rawScore = (s.Pro + s.Amb + s.Det) / 3.0 - 4.0 + (s.Facilities / 4.0) + (s.Morale - 10) / 2.0;
+                int rs = g.RollScore ?? RollScoreRaw(rawScore);
+                int[] curOdds = GrowthModel.Odds[rs];
+                list.Add(new ReportLine("档位计算公式（决定会抽到哪一档）：档位本身不靠 PA 算，而是掷骰子抽的——先算「抽签分」（1–20 分），再按分数查概率表掷一次。"));
+                list.Add(new ReportLine("抽签分 = (职业素养 + 雄心 + 意志力) ÷ 3 − 4 + 训练设施 ÷ 4 + (士气 − 10) ÷ 2（取整数部分并夹在 1–20 分；插件简版不含俱乐部氛围、人际关系、被挂牌、语言等浮动修正项）。"));
+                list.Add(new ReportLine($"代入他的数值：({s.Pro} + {s.Amb} + {s.Det}) ÷ 3 − 4 + {s.Facilities} ÷ 4 + ({s.Morale} − 10) ÷ 2 = {rawScore.ToString("0.00", IC)} → 取整后抽签分 = {rs} 分。"));
+                list.Add(new ReportLine($"档位重掷概率：按当前 {rs} 分的抽签分，如果重新掷一次，抽中 1、2、3、4、5 档的概率分别是 {RollOddsText(curOdds)}（20 分满抽签分时 5 档概率也只有 35%）。", "#A7F3D0"));
+                list.Add(new ReportLine(s.Tier >= 1
+                    ? $"他当前已定 {s.Tier} 档，平时训练不会自动换档。触发「替换式重掷」（可升可降）的时机是：新合同开始生效那天（不是签字日）、转会/交换/租借买断、换帅（全队）、训练设施变化（全队）；每月首次发展时若仍未定档也会补掷。"
+                    : "「替换式重掷」（可升可降）的触发时机是：首次月度发展（档位为 0 时）、新合同开始生效那天、转会/交换/租借买断、换帅或训练设施变化（全队）。", "#D1D5DB"));
+                list.Add(ReportLine.Muted("只降不升的情况：被挂牌转会/租借、擅自离队、14 天以上伤病或禁赛、事件导致性格变化——这些会重掷一次，但最后只保留「旧档位」和「新档位」中较低的那个。已经练上去的 CA 不会因为降档而扣掉。1–20 分完整概率表见文末附录。"));
+
+                // 4. Breakthrough (user's exact simplified bullets)
+                list.Add(ReportLine.Section("四、每月突破概率（突破成长上限）"));
+                list.Add(new ReportLine("· 职业素养 ≤ 3：突破概率 = 0%"));
+                list.Add(new ReportLine("· 同时满足 设施 ≥ 17、职业素养 ≥ 15、PA ≥ 180：突破概率 = 100%"));
                 list.Add(new ReportLine("· 以上都不满足时，只要 职业素养 > 9，且「设施 ≥ 17 或 PA < 125」：突破概率 = (职业素养 − 9) ÷ 120"));
                 list.Add(new ReportLine("· 其余情况：突破概率 = 0%（最常见的情况就是「设施 < 17 且 PA ≥ 125」）"));
                 string pbrExpr;
@@ -209,14 +197,16 @@ namespace FM27GrowthOverlay
                 list.Add(new ReportLine($"代入他的数值（设施 {s.Facilities}、职业素养 {s.Pro}、PA {s.Pa}）：{pbrExpr} → 每月突破概率 = {F2(g.PBr)}%（突破是指 CA 可以越过档位上限往 PA 涨，档位和档位比例本身不变）。", "#A7F3D0"));
 
                 // 5. Monthly growth formula
-                list.Add(ReportLine.Section("五、每月能涨多少 CA？（成长速度公式拆解）"));
+                list.Add(ReportLine.Section("五、成长速度"));
                 list.Add(new ReportLine("核心公式：每月基础增长 = 经验基准增长 × 年龄系数 × 剩余空间系数 × 职业素养系数 × 雄心系数 × 档位微调系数", "#93C5FD"));
+                string xpSrcShort = s.XpFromSeason ? "按本赛季出场统计折算" : "未连工作台时按配置估算";
                 string xpLine = Math.Abs(g.EffXpNow - g.XpPoints) > 0.05
-                    ? $"设定月经验 {W3(g.XpPoints)} 分，因触发年龄保底规则实际按 {W3(g.EffXpNow)} 分计算"
-                    : $"当前月经验为 {W3(g.EffXpNow)} 分";
+                    ? $"设定月经验 {W3(g.XpPoints)} 分（{xpSrcShort}），因触发年龄保底规则实际按 {W3(g.EffXpNow)} 分计算"
+                    : $"当前月经验为 {W3(g.EffXpNow)} 分（{xpSrcShort}）";
                 string jumpNote = s.Age <= 18 ? "18 岁及以下曲线从 99 分到 100 分由 1.30 跳到 1.56" : "19 岁及以上曲线从 99 分到 100 分由 0.85 跳到 1.62";
                 list.Add(new ReportLine($"1. 比赛经验基准增长：{xpLine}，代入「经验增长曲线」得基准增长 = {F2(g.XpBaseNow)} CA/月。注：100 分是关键台阶（{jumpNote}）。"));
-                list.Add(new ReportLine($"2. 年龄系数：{s.Age} 岁对应的速度系数 = {F2(g.AgeFactorNow)}（21 岁为 1.00 基准；各年龄系数见文末附录）。"));
+                list.Add(new ReportLine($"2. 年龄系数：{s.Age} 岁对应的速度系数 = {F2(g.AgeFactorNow)}（以 21 岁的 1.00 为基准，各年龄系数见文末附录）。"));
+                list.Add(ReportLine.Muted("为什么 19 岁（0.65）反而比 21 岁（1.00）低？这不是算错：年龄系数表来自 LightningFlik 的 FM24 测试台实测拟合，19 岁是这套测试在 18→21 岁过渡段拟合出的低谷值；而 18 岁及以下虽然系数高，走的是另一条青年经验曲线并受保底经验影响，两套曲线不能直接只拿年龄系数比快慢。模型按原表数值原样使用。"));
                 list.Add(new ReportLine("3. 剩余空间系数：越接近 PA 涨得越慢。公式 = 把「(PA − CA) ÷ 60」的 0.4 次方算出来，再夹在 0.12 到 1.00 之间。"));
                 list.Add(new ReportLine($"   代入：(({s.Pa} − {s.Ca}) ÷ 60)^0.4 = {Math.Pow(Math.Max(0, s.Pa - s.Ca) / 60.0, 0.4).ToString("0.000", IC)} → 实际采用系数 {F2(g.Headroom)}", "#D1D5DB"));
                 list.Add(new ReportLine($"4. 职业素养系数：职业素养 {s.Pro} → 系数 {F2(g.ProMultVal)}（职业素养 ≤ 5 为 0.70，到 11 升到 1.00，到 14 升到 1.15 后封顶）。"));
@@ -229,32 +219,54 @@ namespace FM27GrowthOverlay
                     : "";
                 list.Add(ReportLine.Muted("模型不预测随机掉 CA、受伤停赛或谈新合同重掷档位，所以实际结果会有浮动。" + pro19Note));
 
-                // 6. Scenarios
-                list.Add(ReportLine.Section("六、多给上场时间能差多少？（比赛经验情景对比）"));
-                list.Add(new ReportLine("这里把每月比赛经验固定成 4 档来对比（不改变年龄、性格等其他条件；18 岁以下有保底经验，低于保底线的几档结果接近或相同属于正常）："));
-                foreach (var (pts, label) in new[] { (0.0, "几乎没比赛"), (60.0, "少量比赛 / 轮换替补"), (100.0, "稳定主力（跨过 100 分跳升线）"), (125.0, "铁打主力 / 满负荷比赛") })
+                // 6. Scenarios anchored to the player's current XP
+                list.Add(ReportLine.Section("六、比赛经验情景对比"));
+                list.Add(new ReportLine($"下面以他当前实际采用的比赛经验（每月 {F1(g.XpPoints)} 分）为基准，对比上场时间减少、当前经验以及更高比赛强度下的成长差别（只改比赛经验，年龄、性格、设施等保持当前数值不变）："));
+                double cur = g.XpPoints;
+                var scen = new List<(double pts, string label)>();
+                double lowPts = Math.Max(0, Math.Round(cur * 0.4 / 5.0) * 5.0);
+                if (lowPts > cur - 5) lowPts = Math.Max(0, cur - 20);
+                scen.Add((lowPts, "上场时间明显减少（按当前经验约四成估）"));
+                scen.Add((cur, "当前采用的比赛经验"));
+                if (Math.Abs(100.0 - cur) > 2 && 100.0 > lowPts + 1)
+                    scen.Add((100.0, "稳定主力（跨过 100 分跳升线）"));
+                double topPts = cur < 115 ? 125.0 : Math.Max(cur + 25, 150.0);
+                if (topPts > cur + 2) scen.Add((topPts, topPts <= 125 ? "铁打主力 / 满负荷比赛" : "比当前再多打高强度比赛"));
+                var merged = new List<(double pts, string label)>();
+                foreach (var item in scen)
+                {
+                    bool dup = false;
+                    foreach (var m in merged) if (Math.Abs(m.pts - item.pts) < 2.0) { dup = true; break; }
+                    if (!dup) merged.Add(item);
+                }
+                merged.Sort((a, b) => a.pts.CompareTo(b.pts));
+                foreach (var (pts, label) in merged)
                 {
                     var r = GrowthModel.EstimateWithXp(s.GrowthInput, pts);
                     if (r == null) continue;
-                    string mark = Math.Abs(r.XpPoints - g.XpPoints) < 0.05 ? "  ←（当前采用这个情景）" : "";
-                    list.Add(new ReportLine($"· {label}（每月 {I((int)pts)} 分）：1 年后 CA {F1(r.Ca12)}（+{F1(r.D12)}），2 年后 CA {F1(r.Ca24)}（+{F1(r.D24)}），评级 {r.Grade}（{GradeName(r.Grade)}）{mark}", Logic.GradeColorHex(r.Grade), 12));
+                    string mark = Math.Abs(r.XpPoints - cur) < 0.05 ? "  ←（当前采用这个情景）" : "";
+                    list.Add(new ReportLine($"· {label}（每月 {F1(pts)} 分）：1 年后 CA {F1(r.Ca12)}（+{F1(r.D12)}），2 年后 CA {F1(r.Ca24)}（+{F1(r.D24)}），评级 {r.Grade}（{GradeName(r.Grade)}）{mark}", Logic.GradeColorHex(r.Grade), 12));
                 }
+                list.Add(ReportLine.Muted(s.XpFromSeason
+                    ? "当前月经验来源：已从工作台缓存按本赛季出场分钟、首发替补与球队赛果折算并除以赛季月数（非游戏内官方直接给出的「经验分」，而是按社区模型换算的估算值）。"
+                    : "当前月经验来源：插件未连工作台缓存，先按配置文件 ScenarioPoints（默认 100 分）估算。游戏原生内存里的出场分钟与赛果分散在各赛事统计管理器中，暂无经过实机验证的直接偏移，为避免报错值和崩溃未做强行读取。18 岁以下有保底经验，低经验档位结果接近或相同属正常。"));
             }
 
-            // 7. Attribute score
-            list.Add(ReportLine.Section("七、属性打分是怎么算的？（每项明细可手算核对）"));
+            // 7. Attribute score (normalized to max 200)
+            list.Add(ReportLine.Section("七、属性打分"));
             if (s.IsGk)
             {
                 list.Add(new ReportLine("门将不打分：这张权重表只针对场上球员，没有收录扑救、手控球、出击等门将专属属性，所以门将不计算分数。", "#9CA3AF"));
             }
             else
             {
-                list.Add(new ReportLine($"他的属性总分 = {F1(s.Score)} 分（这套权重表理论满分 {AttributeScore.MaxScore:0.0} 分）", "#C4B5FD", 14));
-                list.Add(new ReportLine("参考水平：300 分约等于英超争冠级别，290 分英冠争冠，275 分英甲争冠，260 分英乙争冠，250 分全国联赛争冠。他目前属于：「" + AttributeScore.ScoreLevel(s.Score) + "」。", "#C4B5FD"));
-                list.Add(new ReportLine("打分方法（一张 23 项属性的权重表）：每项属性被分成 1–4、4–8、8–12、12–16、16–20 五个区间（宽度分别是 3、4、4、4、4）。"));
-                list.Add(new ReportLine("每个区间都有一个「区间权重」，意思是属性刚好练到区间右端点时，这一整段总共能拿多少分。所以本段内每涨 1 点的得分 = 本段权重 ÷ 本段宽度。"));
-                list.Add(new ReportLine("手算公式：某项属性得分 = 前面低区间权重之和 + (当前属性值 − 本段下限) × 本段权重 ÷ 本段宽度。属性为 1 时得 0 分。", "#93C5FD"));
-                list.Add(new ReportLine("下面按「这项为他贡献了多少分」从高到低排列，方便一眼看出他的强项和短板：", "#D1D5DB"));
+                double rawTotal = s.RawScore >= 0 ? s.RawScore : AttributeScore.ScoreOf(s.Sa, false);
+                list.Add(new ReportLine($"他的属性总分 = {F1(s.Score)} 分（归一化满分 200 分；权重表原始分 {F1(rawTotal)} ÷ 374.5 × 200 = {F1(s.Score)}）", "#C4B5FD", 14));
+                list.Add(new ReportLine("参考水平（参考线也按同一比例 ×200÷374.5 折算）：160.2 分英超争冠、154.9 分英冠争冠、146.9 分英甲争冠、138.9 分英乙争冠、133.5 分全国联赛争冠、128.2 分南北联赛争冠。他目前属于：「" + AttributeScore.ScoreLevel(s.Score) + "」。", "#C4B5FD"));
+                list.Add(new ReportLine("打分方法（一张 23 项属性的权重表）：每项属性被分成 1–4、4–8、8–12、12–16、16–20 五个区间（宽度分别是 3、4、4、4、4）。先按原始权重表算出原始分，再统一按 ×200÷374.5 折算到 200 分制。"));
+                list.Add(new ReportLine("每个区间的「区间权重」意思是属性刚好练到区间右端点时，这一整段累计拿多少原始分，本段内每涨 1 点的原始得分 = 本段权重 ÷ 本段宽度。"));
+                list.Add(new ReportLine("公式：某项属性折算后得分 = ( 前段原始权重之和 + (当前属性值 − 本段下限) × 本段原始权重 ÷ 本段宽度 ) × 200 ÷ 374.5。属性为 1 时得 0 分。", "#93C5FD"));
+                list.Add(new ReportLine("下面按「这项为他贡献了多少分（折算后）」从高到低排列，方便一眼看出他的强项和短板：", "#D1D5DB"));
                 var order = new List<int>();
                 for (int a = 0; a < 23; a++) order.Add(a);
                 order.Sort((x, y) =>
@@ -267,31 +279,33 @@ namespace FM27GrowthOverlay
                 {
                     rank++;
                     int v = Math.Max(1, Math.Min(20, s.Sa[a]));
-                    double sc = AttributeScore.ItemScore(a, v), mx = AttributeScore.ItemMax(a);
+                    double rawSc = AttributeScore.ItemScore(a, v), rawMx = AttributeScore.ItemMax(a);
+                    double sc = AttributeScore.Normalize(rawSc), mx = AttributeScore.Normalize(rawMx);
                     int bi = AttributeScore.BandIndex(v);
                     int lo = new[] { 1, 4, 8, 12, 16 }[bi], hi = new[] { 4, 8, 12, 16, 20 }[bi];
                     double w = AttributeScore.Weights[a][bi], prev = 0;
                     for (int k = 0; k < bi; k++) prev += AttributeScore.Weights[a][k];
-                    double inSeg = sc - prev;
-                    list.Add(new ReportLine($"{rank,2}. {AttributeScore.Labels[a]}（重要度 {AttributeScore.Tiers[a]} 级，当前 {v}/20）：得 {F2(sc)} 分 / 满 {F1(mx)} 分 —— 算式：前段 {W(prev)} + ( {v} − {lo} ) × {W(w)} ÷ {hi - lo} = {W(prev)} + {F2(inSeg)}", "#E5E7EB", 11));
+                    list.Add(new ReportLine($"{rank,2}. {AttributeScore.Labels[a]}（重要度 {AttributeScore.Tiers[a]} 级，当前 {v}/20）：得 {F2(sc)} 分 / 满 {F2(mx)} 分 —— 算式：( {W(prev)} + ( {v} − {lo} ) × {W(w)} ÷ {hi - lo} ) × 200 ÷ 374.5 = {F2(rawSc)} × 200 ÷ 374.5 ≈ {F2(sc)}", "#E5E7EB", 11));
                 }
-                list.Add(ReportLine.Muted("注：本表只统计上面列出的 23 项属性（全部计入总分），S 到 D 是权重表对各项属性的重要度分级（S 最重要：速度、爆发力、耐力；D 相对次要：意志力、决断、头球、大赛、停球）。抗压取隐藏抗压数值，弱势脚取左右脚中较低的一只；传球、技术、团队合作等其他属性不在这张打分表里，因此不计分。"));
+                list.Add(ReportLine.Muted("注：上面 23 项全部计入总分（各项折算后相加等于总分 200 分制分数），S 到 D 是权重表对各项属性的重要度分级（S 最重要：速度、爆发力、耐力；D 相对次要：意志力、决断、头球、大赛、停球）。抗压取隐藏抗压数值，弱势脚取左右脚中较低的一只；传球、技术、团队合作等其他属性不在这张打分表里，因此不计分。"));
             }
 
-            // 8. Positions
-            if (s.Pos != null && s.Pos.Length >= 15)
-            {
-                list.Add(ReportLine.Section("八、他适合踢哪些位置？（位置熟练度，1–20 分）"));
-                var good = new List<string>();
-                for (int i = 0; i < 15; i++) if (s.Pos[i] >= 15) good.Add($"{PosNamesZh[i]}（{s.Pos[i]} 分）");
-                list.Add(new ReportLine(good.Count > 0 ? "擅长的位置（15 分及以上）：" + string.Join("、", good) : "没有特别擅长的位置（所有位置熟练度都低于 15 分）。", "#A7F3D0"));
-            }
-
-            // Appendix for verification
+            // Appendix
             list.Add(ReportLine.Section("附：完整参数速查表（供核对模型规则）"));
-            list.Add(ReportLine.Muted("19 岁及以上经验曲线（经验分 : 每月基准增长，相邻两点之间直线过渡）：0 : 0，20 : 0.28，40 : 0.30，60 : 0.32，80 : 0.42，99 : 0.85，100 : 1.62，125 : 1.80，150 : 1.80，200 : 1.85。"));
-            list.Add(ReportLine.Muted("18 岁及以下经验曲线：0 : 1.26，60 : 1.26，80 : 1.26，99 : 1.30，100 : 1.56，125 : 2.72，150 : 2.76，200 : 2.78。保底月经验规则：职业素养 ≥15 保底 100 分；职业素养 6–14 保底 80 分；职业素养 ≤5 时，17 岁及以下保底 80 分、18 岁保底 60 分。19–20 岁按意志力 ÷ 20 的比重混合享受 18 岁档保底。"));
+            list.Add(ReportLine.Muted("19 岁及以上经验曲线（经验分 : 每月基准增长，相邻两点之间直线过渡）：0:0，20:0.28，40:0.30，60:0.32，80:0.42，99:0.85，100:1.62，125:1.80，150:1.80，200:1.85。"));
+            list.Add(ReportLine.Muted("18 岁及以下经验曲线：0:1.26，60:1.26，80:1.26，99:1.30，100:1.56，125:2.72，150:2.76，200:2.78。保底月经验规则：职业素养 ≥15 保底 100 分；职业素养 6–14 保底 80 分；职业素养 ≤5 时，17 岁及以下保底 80 分、18 岁保底 60 分。19–20 岁按意志力 ÷ 20 的比重混合享受 18 岁档保底。"));
             list.Add(ReportLine.Muted("年龄系数（相邻整数年龄之间直线过渡）：15 岁 1.00，16 岁 0.92，17 岁 1.00，18 岁 1.05（以上 18 岁及以下使用），19 岁 0.65，20 岁 0.92，21 岁 1.00，22 岁 0.88，23 岁 0.78，24 岁 0.72，25 岁 0.58，26 岁 0.45，27 岁 0.26，28 岁 0.09，30 岁 0.03，31 岁起为 0（19 岁起使用）。"));
+            list.Add(ReportLine.Muted("档位抽签分完整概率表（格式为「抽签分: 1档/2档/3档/4档/5档概率%」，模型用 1–20 整数分查表）："));
+            for (int start = 1; start <= 20; start += 5)
+            {
+                var parts = new List<string>();
+                for (int sc = start; sc < Math.Min(21, start + 5); sc++)
+                {
+                    var row = GrowthModel.Odds[sc];
+                    parts.Add($"{sc}分: {row[0]}/{row[1]}/{row[2]}/{row[3]}/{row[4]}");
+                }
+                list.Add(ReportLine.Muted("   " + string.Join("，", parts)));
+            }
             list.Add(ReportLine.Muted("逐月模拟补充规则：规则 1，未到有效上限时，本月涨幅 = 小者(本月理论增长, 有效上限 − 当前CA)；若当月正常涨幅达到理论值的 85% 以上、突破概率 > 0 且有效上限低于 PA，再额外加 小者(本月理论增长 × 月突破概率 × 0.82, (PA − 有效上限) × 0.5)。规则 2，已到有效上限时：符合顶级直通条件的每月按 小者(本月理论增长, PA − 当前CA) 继续涨；否则只有突破概率 > 0 时才按 小者(本月理论增长 × 月突破概率 × 0.82, PA − 当前CA) 涨，其余情况本月涨 0。规则 3，28 岁以上且月经验低于 60 分时，若本月涨幅不超过 0.05（或年龄 31 岁以上），本月改按衰退 −0.05（31 岁后 −0.12）计算。规则 4，模拟中 CA 任何时候都不会低于当前初始 CA。"));
             return list;
         }

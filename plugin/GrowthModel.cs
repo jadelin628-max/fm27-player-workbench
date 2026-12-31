@@ -31,7 +31,7 @@ namespace FM27GrowthOverlay
     {
         public static readonly double[] CapByTier = { 0, 0.70, 0.75, 0.85, 0.95, 1.00 };
 
-        static readonly int[][] Odds =
+        public static readonly int[][] Odds =
         {
             new int[0],
             new[] { 30, 60, 5, 5, 0 }, new[] { 25, 55, 15, 5, 0 }, new[] { 20, 50, 25, 5, 0 },

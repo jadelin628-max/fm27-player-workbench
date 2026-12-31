@@ -5,7 +5,12 @@ namespace FM27GrowthOverlay
 {
     public static class AttributeScore
     {
-        public const double MaxScore = 374.5;
+        // Raw table max is 374.5; displayed score is normalized to a clean max of 200.
+        public const double RawMaxScore = 374.5;
+        public const double MaxScore = 200.0;
+        public const double ScaleFactor = MaxScore / RawMaxScore;
+
+        public static double Normalize(double rawScore) => rawScore * ScaleFactor;
 
         // 23 items in exact order of player's sa[] (see Memory.cs):
         // pace, acceleration, stamina, jumping, pressure, anticipation, concentration, work rate, strength, balance,
@@ -101,15 +106,19 @@ namespace FM27GrowthOverlay
             return 4;
         }
 
+        // Thresholds on the 200-point scale (original 300/290/275/260/250/240 scaled by 200/374.5)
+        public static readonly double[] LevelMins = { 160.2, 154.9, 146.9, 138.9, 133.5, 128.2 };
+        public const double LevelLowMin = 128.2;
+
         public static string ScoreLevel(double sc)
         {
-            if (sc >= 300) return "英格兰超级联赛争冠级别";
-            if (sc >= 290) return "英格兰冠军联赛争冠级别";
-            if (sc >= 275) return "英格兰甲级联赛争冠级别";
-            if (sc >= 260) return "英格兰乙级联赛争冠级别";
-            if (sc >= 250) return "英格兰全国联赛争冠级别";
-            if (sc >= 240) return "英格兰南北联赛争冠级别";
-            return "低于 240 参考线";
+            if (sc >= LevelMins[0]) return "英格兰超级联赛争冠级别";
+            if (sc >= LevelMins[1]) return "英格兰冠军联赛争冠级别";
+            if (sc >= LevelMins[2]) return "英格兰甲级联赛争冠级别";
+            if (sc >= LevelMins[3]) return "英格兰乙级联赛争冠级别";
+            if (sc >= LevelMins[4]) return "英格兰全国联赛争冠级别";
+            if (sc >= LevelMins[5]) return "英格兰南北联赛争冠级别";
+            return "低于 " + LevelLowMin.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " 参考线";
         }
     }
 }

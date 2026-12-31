@@ -139,6 +139,8 @@ static class Program
         double sumCheck = 0; for (int i = 0; i < AttributeScore.Weights.Length; i++) sumCheck += AttributeScore.ItemMax(i);
         Check(Math.Abs(sumCheck - 374.5) < 1e-6, "ItemMax sum should be 374.5, got " + sumCheck);
         Check(AttributeScore.ItemScore(0, 20) > AttributeScore.ItemScore(0, 10), "ItemScore monotonic");
+        Check(Math.Abs(AttributeScore.Normalize(AttributeScore.RawMaxScore) - 200.0) < 1e-6, "Normalized max should be 200");
+        Check(AttributeScore.ScoreLevel(160.2).Contains("超级") && AttributeScore.ScoreLevel(128.1).StartsWith("低于"), "Normalized ScoreLevel thresholds");
         Check(Logic.FormatCaStar(83, 5) == "83·5档" && Logic.FormatCaStar(80, 0) == "80·未定", "FormatCaStar format");
         Console.WriteLine("New v1.1 logic/score/detail tests passed.");
 

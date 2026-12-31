@@ -569,7 +569,9 @@ const SCORE_ATTRS = [
   {label:'大赛',    tier:'D', w:[0.5,0.5,0.5,0.5,0]},
   {label:'停球',    tier:'D', w:[1,0.5,0,0,0]},
 ];
-const SCORE_MAX = 374.5;
+const SCORE_RAW_MAX = 374.5;
+const SCORE_MAX = 200;
+const SCORE_K = SCORE_MAX / SCORE_RAW_MAX;
 (function buildScoreLuts(){
   for(const a of SCORE_ATTRS){
     const lut = new Array(21).fill(0);
@@ -581,21 +583,21 @@ const SCORE_MAX = 374.5;
         s += Math.min(v - lo, hi - lo) * (a.w[i] / (hi - lo));
         if(v <= hi) break;
       }
-      lut[v] = s;
+      lut[v] = s * SCORE_K;
     }
     a.lut = lut;
   }
 })();
 const SCORE_LEVELS = [
-  {min:300, short:'英超争冠', full:'英格兰超级联赛争冠级别'},
-  {min:290, short:'英冠争冠', full:'英格兰冠军联赛争冠级别'},
-  {min:275, short:'英甲争冠', full:'英格兰甲级联赛争冠级别'},
-  {min:260, short:'英乙争冠', full:'英格兰乙级联赛争冠级别'},
-  {min:250, short:'全国联赛争冠', full:'英格兰全国联赛争冠级别'},
-  {min:240, short:'南北联赛争冠', full:'英格兰南北联赛争冠级别'},
+  {min:160.2, short:'英超争冠', full:'英格兰超级联赛争冠级别'},
+  {min:154.9, short:'英冠争冠', full:'英格兰冠军联赛争冠级别'},
+  {min:146.9, short:'英甲争冠', full:'英格兰甲级联赛争冠级别'},
+  {min:138.9, short:'英乙争冠', full:'英格兰乙级联赛争冠级别'},
+  {min:133.5, short:'全国联赛争冠', full:'英格兰全国联赛争冠级别'},
+  {min:128.2, short:'南北联赛争冠', full:'英格兰南北联赛争冠级别'},
 ];
-const SCORE_LOW = {short:'低于240', full:'低于 240 参考线'};
-const SCORE_REFS = [['哈兰德',334],['哈基米',318],['罗德里',310],['凯恩',309],['范戴克',305],['登贝莱',304],['亚马尔',301],['B费',299]];
+const SCORE_LOW = {short:'低于128.2', full:'低于 128.2 参考线'};
+const SCORE_REFS = [['哈兰德',178.4],['哈基米',169.8],['罗德里',165.6],['凯恩',165.0],['范戴克',162.9],['登贝莱',162.3],['亚马尔',160.7],['B费',159.7]];
 function scoreLevel(sc){
   for(const l of SCORE_LEVELS) if(sc >= l.min) return l;
   return SCORE_LOW;
@@ -1374,7 +1376,7 @@ function renderOverview(){
   el.innerHTML =
   '<div class="stats">'+
     statCard('阵容人数', total, '', '平均年龄 ' + avgAge.toFixed(1) + ' 岁 · 门将 ' + gkCount + ' 人')+
-    statCard('平均属性分', avgScore != null ? avgScore.toFixed(1) : '—', avgScore != null ? '/ 374.5' : '', topScore.length ? '最高 ' + topScore[0].sc.toFixed(1) + ' · ' + esc(topScore[0].n) : '门将不计分')+
+    statCard('平均属性分', avgScore != null ? avgScore.toFixed(1) : '—', avgScore != null ? '/ 200' : '', topScore.length ? '最高 ' + topScore[0].sc.toFixed(1) + ' · ' + esc(topScore[0].n) : '门将不计分')+
     statCard('阵容总身价', esc(fmtMoney(totalVal)), '', topVal.length ? '最高 ' + esc(fmtMoney(topVal[0].val)) + ' · ' + esc(dispName(topVal[0])) : '—')+
     statCard('周薪总额', esc(fmtMoney(totalWage)), '', '平均 ' + esc(fmtMoney(total ? totalWage/total : 0)) + '/周 · 共 ' + total + ' 人')+
     statCard('已达 / 高于档位上限', capped, '', '占已定档 ' + (known ? Math.round(capped/known*100) : 0) + '% · 全队 ' + total + ' 人')+
@@ -1400,7 +1402,7 @@ function renderOverview(){
         ).join('') +'</div>'+
       '</div>'+
       '<div class="panel pad">'+
-        '<div class="sec-title"><h2>属性分 Top 5</h2><span class="hint">权重表 v20261225 · 满分 374.5</span></div>'+
+        '<div class="sec-title"><h2>属性分 Top 5</h2><span class="hint">权重表 v20261225 · 归一化满分 200</span></div>'+
         '<div class="mini-list">'+ topScore.map((p,i) =>
           '<div class="mini-row" data-uid="'+p.u+'"><span class="rk">'+(i+1)+'</span><span class="nm" title="'+esc(altName(p)||p.n)+'">'+esc(dispName(p))+'</span><span class="meta2">'+esc(p.lvl.short)+'</span><span class="val">'+p.sc.toFixed(1)+'</span></div>'
         ).join('') +'</div>'+
@@ -1508,7 +1510,7 @@ function renderSquad(){
       '<tbody>'+ (sorted.length ? sorted.map(squadRow).join('') : '<tr><td colspan="11" class="muted" style="text-align:center;padding:26px 0">该梯队暂无球员</td></tr>') +'</tbody>'+
     '</table></div>'+
   '</div>'+
-  '<p class="hint">球员默认显示中文名（来自游戏语言库，下方小字为英文原名；顶栏按钮可秒切英文显示）。点击任意一行在抽屉中查看完整详情（含 15 位置熟练度）。顶部可按<b>一线队 / U21 / U18</b> 分栏查看（按存档中球员所属梯队，而非仅按年龄）；分栏同时作用于“球员明细 / 比赛经验 / 合同与身价”三个子页。档位上限 CA = PA × 档位百分比（向下取整）；“高于现档上限”表示球员曾在更高档位拿到过 CA，重掷到低档后已获 CA 不回落。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。身价为存档当前值；合同剩余 ≤450 天进入贬值区。</p>';
+  '<p class="hint">球员默认显示中文名（来自游戏语言库，下方小字为英文原名；顶栏按钮可秒切英文显示）。点击任意一行在抽屉中查看完整详情（含 15 位置熟练度）。顶部可按<b>一线队 / U21 / U18</b> 分栏查看（按存档中球员所属梯队，而非仅按年龄）；分栏同时作用于“球员明细 / 比赛经验 / 合同与身价”三个子页。档位上限 CA = PA × 档位百分比（向下取整）；“高于现档上限”表示球员曾在更高档位拿到过 CA，重掷到低档后已获 CA 不回落。属性分按《球员打分权重 v20261225》（归一化满分 200，门将不计分）。身价为存档当前值；合同剩余 ≤450 天进入贬值区。</p>';
 
   $$('#squadTable th.sortable').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.sort;
@@ -1573,7 +1575,7 @@ function renderAllShell(){
         '</select></div>'+
         '<div class="field-inline">年龄 <input id="allAgeMin" type="number" min="10" max="50" placeholder="最小"> – <input id="allAgeMax" type="number" min="10" max="50" placeholder="最大"></div>'+
         '<div class="field-inline">PA ≥ <input id="allPaMin" type="number" min="1" max="200" placeholder="如 140"></div>'+
-        '<div class="field-inline">属性分 ≥ <input id="allScoreMin" type="number" min="0" max="374.5" step="1" placeholder="如 300"></div>'+
+        '<div class="field-inline">属性分 ≥ <input id="allScoreMin" type="number" min="0" max="200" step="1" placeholder="如 160"></div>'+
         '<div class="field-inline">成长 <select id="allGrowth">'+
           '<option value="all">全部评级</option><option value="SA">S+A 高成长</option>'+
           '<option value="S">S 爆发</option><option value="A">A 高速</option><option value="B">B 稳健</option>'+
@@ -1594,7 +1596,7 @@ function renderAllShell(){
     '</div>'+
     '<div class="table-wrap" id="allTableWrap"></div>'+
   '</div>'+
-  '<p class="hint">全库共 '+fmt(S.data.player_count)+' 名球员。默认显示中文名（可在顶栏秒切英文）并保留英文原名，搜索支持中英文。档位来自存档中每位球员的隐藏字节；CA/PA/属性/身价由 fmsave 解码。属性分按《球员打分权重 v20261225》（满分 374.5，门将不计分）。点击任意一行查看详情。</p>';
+  '<p class="hint">全库共 '+fmt(S.data.player_count)+' 名球员。默认显示中文名（可在顶栏秒切英文）并保留英文原名，搜索支持中英文。档位来自存档中每位球员的隐藏字节；CA/PA/属性/身价由 fmsave 解码。属性分按《球员打分权重 v20261225》（归一化满分 200，门将不计分）。点击任意一行查看详情。</p>';
 
   $('#allSearch').addEventListener('input', debounce(e => { S.all.q = e.target.value; S.all.page = 1; renderAllTable(); }));
   $('#allStatus').addEventListener('change', e => { S.all.status = e.target.value; S.all.page = 1; renderAllTable(); });
@@ -1723,7 +1725,7 @@ function allRow(p){
 }
 function exportAllCsv(){
   const rows = S.all.cache || filterAll();
-  const head = ['中文名','英文名','年龄','位置','俱乐部','CA','PA','属性分','强度参考','隐藏档位','档位上限占PA','档位上限CA','CA占PA比例','距档位上限','状态','成长评级','成长说明','有效上限CA','成长主因','月突破概率%','12月预期CA','2年预期CA','2年CA增量','模型月经验分','身价','周薪','合同到期','剩余天数','上次档位变化'];
+  const head = ['中文名','英文名','年龄','位置','俱乐部','CA','PA','属性分(满分200)','强度参考','隐藏档位','档位上限占PA','档位上限CA','CA占PA比例','距档位上限','状态','成长评级','成长说明','有效上限CA','成长主因','月突破概率%','12月预期CA','2年预期CA','2年CA增量','模型月经验分','身价','周薪','合同到期','剩余天数','上次档位变化'];
   const lines = [head.join(',')];
   for(const p of rows){
     let chg = '';
@@ -2171,7 +2173,7 @@ function renderAbout(){
     '<p style="margin-top:8px"><b>突破：</b>每月检查。设施 ≥17、职业 ≥15、PA ≥180 每月必突破；设施 17+ 其他球员按职业素养有小概率（职业 10 约 1/120、15 约 5%、20 约 9%）；设施 &lt;17 时 PA ≥125 无机会（PA &lt;125 例外）。突破只是当月的上限临时抬高，档位字节不变。</p>'+
 
     '<h3>三、属性打分（《球员打分权重 v20261225 新版本.xlsx》）</h3>'+
-    '<p>全表只有一套 34 项属性权重、<b>不分位置</b>；<b>门将不打分</b>。使用 1–20 显示属性，每项按 5 段 <span class="mono">1→4、4→8、8→12、12→16、16→20</span>（段宽 3/4/4/4/4）段内线性、跨段累加，属性值 1 得 0 分。34 项里只有 <b>23 项权重非零</b>，总分满分 <b>374.5</b>（无归一化）。强度阶梯：≥240 南北争冠、250 全国联赛、260 英乙、275 英甲、290 英冠、300 英超争冠；参照球员：哈兰德 334、哈基米 318、罗德里 310、凯恩 309、范戴克 305、登贝莱 304、亚马尔 301、B费 299。用当前球星属性回算，结果与表中参照分数基本吻合（差异来自存档年份的成长/衰退）。弱势脚取左右脚较低值；抗压取隐藏 Pressure。</p>'+
+    '<p>全表只有一套 34 项属性权重、<b>不分位置</b>；<b>门将不打分</b>。使用 1–20 显示属性，每项按 5 段 <span class="mono">1→4、4→8、8→12、12→16、16→20</span>（段宽 3/4/4/4/4）段内线性、跨段累加，属性值 1 得 0 分。34 项里只有 <b>23 项权重非零</b>，权重表原始满分 374.5，本工具统一按「原始分 × 200 ÷ 374.5」<b>归一化到满分 200 分</b>（各项明细得分与等级参考线也按同一比例折算）。强度阶梯（200 分制）：≥128.2 南北争冠、133.5 全国联赛、138.9 英乙、146.9 英甲、154.9 英冠、160.2 英超争冠；参照球员：哈兰德 178.4、哈基米 169.8、罗德里 165.6、凯恩 165.0、范戴克 162.9、登贝莱 162.3、亚马尔 160.7、B费 159.7。用当前球星属性回算，结果与表中参照分数基本吻合（差异来自存档年份的成长/衰退）。弱势脚取左右脚较低值；抗压取隐藏 Pressure。</p>'+
 
     '<h3>四、比赛经验（FM24 代码，FM27 为估算）</h3>'+
     '<p>每月按出场分钟、赛果、当场最佳、比赛强度 F 与级别比 r 折算点数，在球员专属发展日换成成长档。<b>目标约 125 分/月，超过 150 收益极小</b>；U18 有免费最低档；年轻球员每分钟最高约 2 倍。评分、进球、助攻不计分。关键公式：</p>'+
@@ -2301,10 +2303,10 @@ function attrScoreCard(p){
   if(p.sc == null) return '<div class="card"><h3>属性打分（权重表 v20261225）</h3><p class="hint" style="margin:0">缺少属性数据，无法计算。</p></div>';
   const sc = p.sc;
   const posPct = clamp(sc / SCORE_MAX * 100, 0, 100);
-  const ticks = [240,250,260,275,290,300].map(v => '<span class="sttick" style="left:'+(v/SCORE_MAX*100).toFixed(2)+'%" title="'+v+' 分参考线"></span>').join('');
+  const ticks = [128.2,133.5,138.9,146.9,154.9,160.2].map(v => '<span class="sttick" style="left:'+(v/SCORE_MAX*100).toFixed(2)+'%" title="'+v+' 分参考线"></span>').join('');
   const labs =
-    '<span class="stlab left" style="left:'+(240/SCORE_MAX*100).toFixed(2)+'%">240</span>'+
-    '<span class="stlab" style="left:'+(300/SCORE_MAX*100).toFixed(2)+'%">300</span>'+
+    '<span class="stlab left" style="left:'+(128.2/SCORE_MAX*100).toFixed(2)+'%">128.2</span>'+
+    '<span class="stlab" style="left:'+(160.2/SCORE_MAX*100).toFixed(2)+'%">160.2</span>'+
     '<span class="stlab right" style="left:100%">满分 '+SCORE_MAX.toFixed(1)+'</span>';
   const maxTotal = SCORE_ATTRS.reduce((m,a) => m + a.lut[20], 0);
   const rows = SCORE_ATTRS.map((a,i) => ({a, v: clamp(Number(p.sa[i]) || 1, 1, 20), s: p.saScores[i], full: a.lut[20]})).sort((x,y) => (y.s - x.s) || (y.v - x.v));
@@ -2315,7 +2317,7 @@ function attrScoreCard(p){
     '<h3>属性打分（按《球员打分权重 v20261225 新版本》）</h3>'+
     '<div class="score-head"><div class="score-num"><b>'+sc.toFixed(1)+'</b><span>/ '+maxTotal.toFixed(1)+' 分</span></div><span class="lvl-pill" title="按权重表“分段 / 强度”对照">'+esc(p.lvl.full)+'</span></div>'+
     '<div class="score-track"><div class="stbar"><i style="width:'+posPct.toFixed(1)+'%"></i></div>'+ticks+labs+'</div>'+
-    '<p class="hint">1–20 显示属性，5 段（1→4、4→8、8→12、12→16、16→20）段内线性、跨段累加，属性值 1 得 0 分；34 项属性中仅 23 项权重非零，满分 '+maxTotal.toFixed(1)+'，不分位置。</p>'+
+    '<p class="hint">1–20 显示属性，5 段（1→4、4→8、8→12、12→16、16→20）段内线性、跨段累加，属性值 1 得 0 分；34 项属性中仅 23 项权重非零，不分位置。原始权重表满分 374.5，已统一按 ×200÷374.5 归一化为满分 '+maxTotal.toFixed(1)+'（下表单项得分与合计均为折算后的 200 分制分值）。</p>'+
     '<details class="mini"><summary>查看 23 项计分属性明细（按贡献从高到低）</summary>'+
       '<table class="simple score-detail"><thead><tr><th>属性（权重档）</th><th>数值</th><th>得分</th><th>满分</th></tr></thead><tbody>'+detail+
       '<tr><td><b>合计</b></td><td></td><td><b>'+sc.toFixed(1)+'</b></td><td class="muted"><b>'+maxTotal.toFixed(1)+'</b></td></tr></tbody></table>'+
