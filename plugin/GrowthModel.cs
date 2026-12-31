@@ -8,6 +8,7 @@ namespace FM27GrowthOverlay
     {
         public int Ca, Pa, Tier, Age, Pro, Amb, Det, Morale, Facilities;
         public double XpPoints; // assumed/estimated monthly match experience points
+        public int? NativeRollScore; // optional native roll score read from live game memory (1..20)
     }
 
     public sealed class GrowthResult
@@ -130,6 +131,7 @@ namespace FM27GrowthOverlay
             {
                 Ca = inp.Ca, Pa = inp.Pa, Tier = inp.Tier, Age = inp.Age, Pro = inp.Pro, Amb = inp.Amb,
                 Det = inp.Det, Morale = inp.Morale, Facilities = inp.Facilities, XpPoints = xpPoints,
+                NativeRollScore = inp.NativeRollScore,
             };
             return Estimate(c);
         }
@@ -151,7 +153,7 @@ namespace FM27GrowthOverlay
             }
             else
             {
-                int? rs = RollScore(pro, amb, det, tf, inp.Morale);
+                int? rs = inp.NativeRollScore ?? RollScore(pro, amb, det, tf, inp.Morale);
                 rollScore = rs;
                 double expPct = 0.88;
                 if (rs.HasValue)

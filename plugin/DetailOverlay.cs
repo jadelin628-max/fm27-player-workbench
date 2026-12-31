@@ -17,6 +17,7 @@ namespace FM27GrowthOverlay
         static VisualElement s_winBody;
         static VisualElement s_viewport;
         static Label s_winTitle;
+        static Label s_pageLabel;
         static int s_winPerson;
         static int s_winLoadedPerson;
         static bool s_open;
@@ -232,8 +233,8 @@ namespace FM27GrowthOverlay
                 else if (snap != null)
                 {
                     RebuildBody(snap);
-                    s_win?.BringToFront();
                 }
+                try { s_win?.BringToFront(); } catch { }
             }
             catch (Exception e) { Labels.ReportError("detail-open", e); }
         }
@@ -258,6 +259,7 @@ namespace FM27GrowthOverlay
             s_win = null;
             s_winBody = null;
             s_winTitle = null;
+            s_pageLabel = null;
             s_viewport = null;
         }
 
@@ -297,6 +299,13 @@ namespace FM27GrowthOverlay
             s_scrollY = Mathf.Max(0f, Mathf.Min(newY, maxY));
             if (s_winBody != null)
                 s_winBody.style.top = new StyleLength(-s_scrollY);
+            if (s_pageLabel != null)
+            {
+                float step = Mathf.Max(1f, ViewStep());
+                int totalPages = Mathf.Max(1, Mathf.CeilToInt(bodyH / step));
+                int curPage = Mathf.Min(totalPages, Mathf.FloorToInt(s_scrollY / step) + 1);
+                s_pageLabel.text = $"第 {curPage}/{totalPages} 页";
+            }
         }
 
         static void EnsureWindow(PlayerSnapshot snap)
@@ -332,7 +341,7 @@ namespace FM27GrowthOverlay
                     catch (Exception e) { Labels.ReportError("win-wheel", e); }
                 }));
 
-                var bar = new VisualElement { pickingMode = PickingMode.Ignore };
+                var bar = new VisualElement { pickingMode = PickingMode.Position };
                 bar.style.flexDirection = new StyleEnum<FlexDirection>(FlexDirection.Row);
                 bar.style.alignItems = new StyleEnum<Align>(Align.Center);
                 bar.style.justifyContent = new StyleEnum<Justify>(Justify.SpaceBetween);
@@ -341,10 +350,16 @@ namespace FM27GrowthOverlay
 
                 s_winTitle = MakeLabel("球员成长与属性详解", "#93C5FD", 14, false);
                 s_winTitle.style.flexGrow = new StyleFloat(1f);
+                s_winTitle.style.flexShrink = new StyleFloat(1f);
                 s_winTitle.style.whiteSpace = new StyleEnum<WhiteSpace>(WhiteSpace.NoWrap);
+                s_winTitle.style.overflow = new StyleEnum<Overflow>(Overflow.Hidden);
                 bar.Add(s_winTitle);
 
-                var btns = new VisualElement { pickingMode = PickingMode.Ignore };
+                s_pageLabel = MakeLabel("", "#94A3B8", 11, false);
+                s_pageLabel.style.marginRight = new StyleLength(4f);
+                bar.Add(s_pageLabel);
+
+                var btns = new VisualElement { pickingMode = PickingMode.Position };
                 btns.style.flexDirection = new StyleEnum<FlexDirection>(FlexDirection.Row);
                 btns.style.flexShrink = new StyleFloat(0f);
                 btns.Add(MakeButton("刷新", "#1E293B", "#334155", "#93C5FD", () =>
@@ -360,11 +375,19 @@ namespace FM27GrowthOverlay
                 s_viewport = new VisualElement { name = "fm27-growth-viewport", pickingMode = PickingMode.Position };
                 s_viewport.style.flexGrow = new StyleFloat(1f);
                 s_viewport.style.flexShrink = new StyleFloat(1f);
+                s_viewport.style.minHeight = new StyleLength(200f);
                 s_viewport.style.overflow = new StyleEnum<Overflow>(Overflow.Hidden);
                 s_viewport.style.position = new StyleEnum<Position>(Position.Relative);
                 s_winBody = new VisualElement { name = "fm27-growth-content", pickingMode = PickingMode.Ignore };
                 s_winBody.style.flexDirection = new StyleEnum<FlexDirection>(FlexDirection.Column);
-                s_winBody.style.position = new StyleEnum<Position>(Position.Relative);
+                // Absolute + flexShrink=0 so Yoga never squashes content to viewport height;
+                // left/right keep text wrapping at the viewport width.
+                s_winBody.style.position = new StyleEnum<Position>(Position.Absolute);
+                s_winBody.style.flexShrink = new StyleFloat(0f);
+                s_winBody.style.flexGrow = new StyleFloat(0f);
+                s_winBody.style.left = new StyleLength(0f);
+                s_winBody.style.right = new StyleLength(0f);
+                s_winBody.style.top = new StyleLength(0f);
                 s_viewport.Add(s_winBody);
                 s_win.Add(s_viewport);
 
