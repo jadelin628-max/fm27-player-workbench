@@ -142,6 +142,8 @@ static class Program
         Check(Math.Abs(AttributeScore.Normalize(AttributeScore.RawMaxScore) - 200.0) < 1e-6, "Normalized max should be 200");
         Check(AttributeScore.ScoreLevel(160.2).Contains("超级") && AttributeScore.ScoreLevel(128.1).StartsWith("低于"), "Normalized ScoreLevel thresholds");
         Check(Logic.FormatCaStar(83, 5) == "83·5档" && Logic.FormatCaStar(80, 0) == "80·未定", "FormatCaStar format");
+        Check(Logic.FormatMoney(4500000) == "£4.5M" && Logic.FormatMoney(850000) == "£850K" && Logic.FormatMoney(900) == "£900", "FormatMoney format");
+        Check(Logic.FormatHeader(83, 146, 5, 212.5, anchorG, true, 4500000).Contains("身价 £4.5M"), "FormatHeader transfer value missing");
         Console.WriteLine("New v1.1 logic/score/detail tests passed.");
 
         // Optional: smoke-test loading real work/latest.json for parse speed only (no personal data printed)

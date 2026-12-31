@@ -24,6 +24,15 @@ using BepInEx;
 
 namespace FM27GrowthOverlay
 {
+    // Step-by-step values of the monthly match-experience formula actually used for XpPoints.
+    public sealed class XpCalcInfo
+    {
+        public string Mode = "estimate"; // "native", "cache", or "estimate"
+        public int St, Sb, Apps, Min, Pm, Nc, Age;
+        public double AvgMin, FloorMin5, BaseSteps, LvlBase, Lvl, AvgCa, OppRep, XpW, XpL, XpN, ResultRate, Steps, F0, F, R, RawXp, Months, Monthly;
+        public bool HasResultRate, MonthsFromGameDate;
+    }
+
     public sealed class PlayerSnapshot
     {
         public int PersonId;
@@ -31,11 +40,15 @@ namespace FM27GrowthOverlay
         public bool IsGk;
         public int[] Pos, Sa;
         public int Age, Facilities;
+        public long TransferValue = -1;
+        public bool TvFromGame;
         public double XpPoints;
         public bool AgeFromCache, AgeFromGame, XpFromSeason, FacilitiesFromCache, FacilitiesFromGame, CacheMatched, XpNonComp, NameFromGame;
-        public bool XpFromNative, AtmFromGame, RollNative, RollFullBranch;
+        public bool XpFromNative, AtmFromGame, RollNative, RollFullBranch, RollLangFallback;
         public int NatSt, NatSb, NatMin, NatPm, NatNc, Atm, ClubUid;
         public int RollBasePers, RollFacTerm, RollListedTerm, RollMoraleTerm, RollAtmTerm, RollCapTerm, RollM2Term, RollNativeScore, RollEffFac;
+        public int RollLangInit, RollStaffRelSum, RollTeamRelSum, RollRelRawSigned, RollRelTerm, RollM3Term, RollM3Raw;
+        public XpCalcInfo XpCalc;
         public string PlayerName = "", ClubName = "", XpNote = "";
         public GrowthInput GrowthInput; // exact input used for Estimate (for multi-scenario comparison)
         public double Score = -1;      // normalized 0..200 (or -1 for GK)
@@ -151,13 +164,53 @@ namespace FM27GrowthOverlay
 
         internal static string LastMissReason = "not tried";
 
-        internal static bool TryGetSnapshot(int id, out PlayerSnapshot snap)
+        // Short 2-second snapshot cache: CA star label, PA star label, header label, hover tooltip and detail window
+        // all request the same player in bursts; caching avoids repeating full snapshot reads for each label.
+        static readonly Dictionary<int, (long at, PlayerSnapshot s)> s_snapCache = new();
+        static long s_rpmCalls, s_rpmBytes, s_perfCount, s_perfMsSum;
+        internal static long RpmCallsTotal => Interlocked.Read(ref s_rpmCalls);
+        internal static long RpmBytesTotal => Interlocked.Read(ref s_rpmBytes);
+
+        internal static bool TryGetSnapshot(int id, out PlayerSnapshot snap) => TryGetSnapshot(id, out snap, false);
+
+        internal static bool TryGetSnapshot(int id, out PlayerSnapshot snap, bool fresh)
         {
             snap = null;
+            long nowMs = Environment.TickCount64;
+            if (!fresh)
+            {
+                lock (s_snapCache)
+                {
+                    if (s_snapCache.TryGetValue(id, out var hit) && nowMs - hit.at < 2000)
+                    {
+                        snap = hit.s;
+                        LastMissReason = "ok (cached)";
+                        return true;
+                    }
+                }
+            }
             var index = s_index;
             if (index != null && index.TryGetValue(id, out var e))
             {
-                if (TryReadSnapshot(e.p, e.kind, id, out snap)) { LastMissReason = "ok"; return true; }
+                long ms0 = Environment.TickCount64;
+                if (TryReadSnapshot(e.p, e.kind, id, out snap))
+                {
+                    long msCost = Environment.TickCount64 - ms0;
+                    long perfN = Interlocked.Increment(ref s_perfCount);
+                    Interlocked.Add(ref s_perfMsSum, msCost);
+                    if (perfN == 20 || perfN == 100)
+                    {
+                        double avgMs = (double)s_perfMsSum / perfN;
+                        Plugin.L.LogInfo($"[perf] snapshot avg over {perfN} fresh reads: {avgMs:0.00} ms each, total RPM calls so far {s_rpmCalls}, bytes read {s_rpmBytes}");
+                    }
+                    lock (s_snapCache)
+                    {
+                        if (s_snapCache.Count > 2000) s_snapCache.Clear();
+                        s_snapCache[id] = (Environment.TickCount64, snap);
+                    }
+                    LastMissReason = "ok";
+                    return true;
+                }
                 // Only request a full rescan from per-frame lookups while the index is still incomplete.
                 if (index.Count < 50000) RequestBuild(stale: true);
                 return false;
@@ -202,6 +255,13 @@ namespace FM27GrowthOverlay
                 Pos = new int[15],
                 Sa = new int[23],
             };
+            // Native real-time transfer value getter (RVA 0x168D840): if Q(B+0x130) != 0 return i32(B+0x234).
+            long teamForTv = BitConverter.ToInt64(b.Slice(0x130));
+            if (teamForTv >= 0x10000 && teamForTv <= 0x7FFFFFFFFFFF)
+            {
+                int tv = BitConverter.ToInt32(b.Slice(0x234));
+                if (tv >= 0 && tv < 1_000_000_000) { s.TransferValue = tv; s.TvFromGame = true; }
+            }
             for (int i = 0; i < 15; i++) s.Pos[i] = b[0x150 + i];
             s.IsGk = s.Pos[0] >= 15;
             for (int i = 0; i < 23; i++)
@@ -221,6 +281,7 @@ namespace FM27GrowthOverlay
             s.Age = cfg.FallbackAge.Value;
             s.Facilities = cfg.Facilities.Value;
             s.XpPoints = cfg.ScenarioPoints.Value;
+            s.XpCalc = new XpCalcInfo { Mode = "estimate", Age = s.Age, Monthly = s.XpPoints };
 
             // Native standalone enrichment (works with or without the desktop workbench cache):
             // age from birth date + current game date, club name & training facilities from the club pointer,
@@ -253,7 +314,11 @@ namespace FM27GrowthOverlay
                 if (cfg.UseSeasonXpForOwnPlayers.Value)
                 {
                     var m = cache.MonthlyXp(cp);
-                    if (m.HasValue) { s.XpPoints = m.Value; s.XpFromSeason = true; }
+                    if (m.HasValue)
+                    {
+                        s.XpPoints = m.Value; s.XpFromSeason = true;
+                        s.XpCalc = BuildCacheXpDetail(cache, cp, m.Value);
+                    }
                 }
             }
 
@@ -261,10 +326,12 @@ namespace FM27GrowthOverlay
             if (s.NatMin > 0 && s.NatSt + s.NatSb > 0 && cfg.UseSeasonXpForOwnPlayers.Value)
             {
                 s.XpPoints = ComputeNativeMonthlyXp(s.NatSt, s.NatSb, s.NatMin, s.NatPm, s.NatNc,
-                    cacheCu != 0 && cacheCu == s.ClubUid ? cacheCu : 0, s.Age);
+                    cacheCu != 0 && cacheCu == s.ClubUid ? cacheCu : 0, s.Age, out var xci);
+                s.XpCalc = xci;
                 s.XpFromSeason = true;
                 s.XpFromNative = true;
             }
+            if (s.XpCalc != null) { s.XpCalc.Monthly = s.XpPoints; }
 
             s.XpNote = s.XpFromNative
                 ? "游戏内存直读本赛季数据：首发 " + s.NatSt + " 次、替补 " + s.NatSb + " 次、出场 " + s.NatMin + " 分钟、全场最佳 " + s.NatPm + " 次" + (s.NatNc != 0 ? "（非正式比赛统计）" : "") + "，折算月均比赛经验约 " + s.XpPoints.ToString("0.0") + " 分"
@@ -524,31 +591,113 @@ namespace FM27GrowthOverlay
 
         // Formula mirrors SaveCache.MonthlyXp / web xpEstimate.monthly.
         // cuForResultRate: pass matching club uid only when team's league W/L/N is known from cache; otherwise resultRate = 0.
-        static double ComputeNativeMonthlyXp(int st, int sb, int min, int pm, int nc, int cuForResultRate, int age)
+        static double ComputeNativeMonthlyXp(int st, int sb, int min, int pm, int nc, int cuForResultRate, int age, out XpCalcInfo info)
         {
             int apps = st + sb;
             double avgMin = (double)min / apps;
             double baseSteps = apps * Math.Max(1, Math.Floor(avgMin / 5.0));
             var cache = s_cache;
-            double lvl0 = 10, avgCa = 100, oppRep = 5000, resultRate = 0;
+            double lvl0 = 10, avgCa = 100, oppRep = 5000, resultRate = 0, xpW = 0, xpL = 0, xpN = 0;
+            bool hasResultRate = false;
             if (cache != null && cache.HasXpCtx)
             {
+                xpW = cache.XpW; xpL = cache.XpL; xpN = cache.XpN;
                 if (cache.XpLevel > 0) lvl0 = cache.XpLevel;
                 if (cache.XpAvgCa > 0) avgCa = cache.XpAvgCa;
                 if (cache.XpOppRep > 0) oppRep = cache.XpOppRep;
-                if (cuForResultRate != 0 && cache.XpN > 0) resultRate = (cache.XpW - cache.XpL) / cache.XpN;
+                if (cuForResultRate != 0 && cache.XpN > 0) { resultRate = (cache.XpW - cache.XpL) / cache.XpN; hasResultRate = true; }
             }
             double steps = baseSteps + resultRate * apps + pm;
             bool isNc = nc != 0;
             double lvl = isNc ? 1.0 : Math.Max(1.0, lvl0);
-            double F = (Math.Floor(avgCa / 10.0) + lvl + Math.Floor(oppRep / 500.0)) / 40.0 + 0.5;
-            if (!isNc) F = Math.Max(F, 1.0);
+            double F0 = (Math.Floor(avgCa / 10.0) + lvl + Math.Floor(oppRep / 500.0)) / 40.0 + 0.5;
+            double F = isNc ? F0 : Math.Max(F0, 1.0);
             double r = age <= 18 ? 1.5 : age <= 20 ? 1.35 : age <= 22 ? 1.2 : 1.0;
             double xp = Math.Max(0.0, Math.Floor(F * r * steps));
-            double months = TryReadGameDate(out int gy, out int gd) ? ComputeNativeMonths(gy, gd)
+            bool fromGameDate = TryReadGameDate(out int gy, out int gd);
+            double months = fromGameDate ? ComputeNativeMonths(gy, gd)
                 : (cache != null && cache.HasXpCtx && cache.XpMonths > 0 ? cache.XpMonths : 6.0);
-            return xp / months;
+            double monthly = xp / months;
+            info = new XpCalcInfo
+            {
+                Mode = "native", St = st, Sb = sb, Apps = apps, Min = min, Pm = pm, Nc = nc, Age = age,
+                AvgMin = avgMin, FloorMin5 = Math.Max(1, Math.Floor(avgMin / 5.0)), BaseSteps = baseSteps,
+                LvlBase = lvl0, Lvl = lvl, AvgCa = avgCa, OppRep = oppRep,
+                XpW = xpW, XpL = xpL, XpN = xpN, ResultRate = resultRate, HasResultRate = hasResultRate,
+                Steps = steps, F0 = F0, F = F, R = r, RawXp = xp, Months = months, Monthly = monthly, MonthsFromGameDate = fromGameDate,
+            };
+            return monthly;
         }
+
+        static XpCalcInfo BuildCacheXpDetail(SaveCache cache, CachePlayer cp, double monthly)
+        {
+            int apps = cp.St + cp.Sb;
+            double avgMin = (double)cp.Min / apps;
+            double floorMin5 = Math.Max(1, Math.Floor(avgMin / 5.0));
+            double baseSteps = apps * floorMin5;
+            double resultRate = cache.XpN > 0 ? (cache.XpW - cache.XpL) / cache.XpN : 0.0;
+            double steps = baseSteps + resultRate * apps + cp.Pm;
+            bool isNc = cp.Nc != 0;
+            double lvl = isNc ? 1.0 : (cache.XpLevel > 0 ? cache.XpLevel : 1.0);
+            double F0 = (Math.Floor(cache.XpAvgCa / 10.0) + lvl + Math.Floor(cache.XpOppRep / 500.0)) / 40.0 + 0.5;
+            double F = isNc ? F0 : Math.Max(F0, 1.0);
+            double r = cp.Age <= 18 ? 1.5 : cp.Age <= 20 ? 1.35 : cp.Age <= 22 ? 1.2 : 1.0;
+            double xp = Math.Max(0.0, Math.Floor(F * r * steps));
+            return new XpCalcInfo
+            {
+                Mode = "cache", St = cp.St, Sb = cp.Sb, Apps = apps, Min = cp.Min, Pm = cp.Pm, Nc = cp.Nc, Age = cp.Age,
+                AvgMin = avgMin, FloorMin5 = floorMin5, BaseSteps = baseSteps,
+                LvlBase = cache.XpLevel, Lvl = lvl, AvgCa = cache.XpAvgCa, OppRep = cache.XpOppRep,
+                XpW = cache.XpW, XpL = cache.XpL, XpN = cache.XpN, ResultRate = resultRate, HasResultRate = cache.XpN > 0,
+                Steps = steps, F0 = F0, F = F, R = r, RawXp = xp, Months = cache.XpMonths, Monthly = monthly, MonthsFromGameDate = false,
+            };
+        }
+
+        // ---- Batched read helpers for roll-score factor replication ----
+        // Almost every roll-score read touches small fields inside 1 KB object chunks. Caching aligned 1 KB chunks
+        // per thread turns dozens of tiny ReadProcessMemory syscalls per object into 1-2 reads.
+        const int RollChunkSize = 1024;
+        const int RollCacheSlots = 16;
+        [ThreadStatic] static byte[] t_rcBuf;
+        [ThreadStatic] static long[] t_rcBase;
+        [ThreadStatic] static bool[] t_rcValid;
+
+        static bool RBytes(long addr, Span<byte> dst)
+        {
+            if (addr < 0x10000 || addr > 0x7FFFFFFFFFFF || dst.Length == 0) return false;
+            long b0 = addr & ~(RollChunkSize - 1L);
+            int off = (int)(addr - b0);
+            if (off + dst.Length <= RollChunkSize)
+            {
+                int slot = (int)((b0 >> 10) & (RollCacheSlots - 1));
+                if (t_rcBuf == null)
+                {
+                    t_rcBuf = new byte[RollChunkSize * RollCacheSlots];
+                    t_rcBase = new long[RollCacheSlots];
+                    t_rcValid = new bool[RollCacheSlots];
+                }
+                var chunk = t_rcBuf.AsSpan(slot * RollChunkSize, RollChunkSize);
+                if (!t_rcValid[slot] || t_rcBase[slot] != b0)
+                {
+                    t_rcValid[slot] = false;
+                    t_rcBase[slot] = b0;
+                    if (Read(b0, chunk)) t_rcValid[slot] = true;
+                }
+                if (t_rcValid[slot])
+                {
+                    chunk.Slice(off, dst.Length).CopyTo(dst);
+                    return true;
+                }
+            }
+            if (t_rcValid != null) Array.Clear(t_rcValid);
+            return Read(addr, dst);
+        }
+
+        static byte R8(long addr) { Span<byte> s = stackalloc byte[1]; return RBytes(addr, s) ? s[0] : (byte)0; }
+        static ushort R16(long addr) { Span<byte> s = stackalloc byte[2]; return RBytes(addr, s) ? BitConverter.ToUInt16(s) : (ushort)0; }
+        static int R32(long addr) { Span<byte> s = stackalloc byte[4]; return RBytes(addr, s) ? BitConverter.ToInt32(s) : 0; }
+        static long R64(long addr) { Span<byte> s = stackalloc byte[8]; return RBytes(addr, s) ? BitConverter.ToInt64(s) : 0L; }
+        static bool IsPtr(long p) => p >= 0x10000 && p <= 0x7FFFFFFFFFFF;
 
         // ---- Native roll_score factors (pure memory replication of game_plugin.dll RVA 0x387AE40) ----
         static void TryReadRollFactors(long B, ReadOnlySpan<byte> b, PlayerSnapshot s)
@@ -556,65 +705,72 @@ namespace FM27GrowthOverlay
             long v8 = BitConverter.ToInt64(b.Slice(8));
             int off8 = 0x2A8, off4 = 0x280;
             Span<byte> tmp = stackalloc byte[8];
-            if (v8 >= 0x10000 && v8 <= 0x7FFFFFFFFFFF && Read(v8 + 4, tmp))
+            if (IsPtr(v8) && RBytes(v8 + 4, tmp))
             {
                 int v4 = BitConverter.ToInt32(tmp.Slice(0, 4)), v8b = BitConverter.ToInt32(tmp.Slice(4, 4));
                 if (v8b is > 0 and < 0x4000) off8 = v8b;
                 if (v4 is > 0 and < 0x4000) off4 = v4;
             }
+            if (off8 < 0x40 || off8 + 0x130 > b.Length) off8 = 0x2A8;
 
-            int pro = off8 + 0x54 < b.Length ? b[off8 + 0x54] : s.Pro;
-            int amb = off8 + 0x51 < b.Length ? b[off8 + 0x51] : s.Amb;
-            if (pro <= 0 || amb <= 0) { pro = s.Pro; amb = s.Amb; }
+            int pro = unchecked((sbyte)b[off8 + 0x54]), amb = unchecked((sbyte)b[off8 + 0x51]);
+            if (pro < 1 || pro > 20) pro = s.Pro;
+            if (amb < 1 || amb > 20) amb = s.Amb;
             int det = s.Det;
             int pers = Math.Max(-4, Math.Min(16, (pro + amb + det) / 3 - 4));
 
             long team = BitConverter.ToInt64(b.Slice(0x130));
-            long club = (team >= 0x10000 && team <= 0x7FFFFFFFFFFF && ReadI64(team + 0x30, out long cl)) ? cl : 0;
-            bool isFull = false;
-            if (team != 0 && club != 0 && ReadByteAt(team + 0x2F, out byte b2f)) isFull = b2f == 0;
+            long club = IsPtr(team) ? R64(team + 0x30) : 0;
+            bool isFull = IsPtr(team) && IsPtr(club) && R8(team + 0x2F) == 0;
 
-            long contract = (off8 + 0x88 + 8 <= b.Length) ? BitConverter.ToInt64(b.Slice(off8 + 0x88)) : 0;
-            int listedTerm = 0;
-            if (contract >= 0x10000 && contract <= 0x7FFFFFFFFFFF && ReadByteAt(contract + 0x57, out byte c57))
-                listedTerm = (c57 & 1) != 0 ? -3 : 0;
+            long contract = BitConverter.ToInt64(b.Slice(off8 + 0x88));
+            int listedTerm = IsPtr(contract) && (R8(contract + 0x57) & 1) != 0 ? -3 : 0;
 
             int morale = b[0x26C];
             int moraleTerm = (morale - 10) / 2; // C# integer division truncates toward zero, same as native
 
-            int facTerm = 0, atmTerm = 0, capTerm = 0, m2Term = 0, effFac = 0;
+            int facTerm = 0, atmTerm = 0, capTerm = 0, m2Term = 0, m3Term = 0, m3Raw = 0, effFac = 0;
+            int langInit = 0, staffRelSum = 0, teamRelSum = 0, relRawSigned = 0, relTerm = 0;
+            bool langFallback = false;
+
             if (isFull && s_clubVt != 0 && IsClubPtr(club))
             {
-                effFac = ReadFacEff(club, true, 0);
+                effFac = ReadFacEffCached(club);
                 if (effFac > 0) facTerm = Math.Max(0, Math.Min(5, effFac / 4));
-                if (ReadI64(club + 0x100, out long info) && info >= 0x10000 && info <= 0x7FFFFFFFFFFF
-                    && ReadByteAt(info + 0x121, out byte atmB))
+                long info = R64(club + 0x100);
+                if (IsPtr(info))
                 {
-                    s.Atm = atmB; s.AtmFromGame = true;
+                    byte atmB = R8(info + 0x121);
+                    if (atmB >= 1 && atmB <= 20) { s.Atm = atmB; s.AtmFromGame = true; }
                     atmTerm = (atmB - 10) / 3;
                 }
 
                 long keyPtr = B + off4 + 8;
                 if (s.Ldr >= 9)
                 {
-                    if (ReadI64(team + 0x88, out long capP) && capP == keyPtr) capTerm = 2;
-                    else if (ReadI64(team + 0x90, out long viceP) && viceP == keyPtr) capTerm = 1;
+                    if (R64(team + 0x88) == keyPtr) capTerm = 2;
+                    else if (R64(team + 0x90) == keyPtr) capTerm = 1;
                 }
 
-                // Pure-memory team-status bonus (native helper RVA 0x126BBE0 + 0x3DD520)
-                if (ReadI64(club + 0x18, out long vBeg) && ReadI64(club + 0x20, out long vEnd) && vBeg != 0 && vEnd > vBeg
-                    && ReadI64(vBeg, out long item0) && item0 >= 0x10000 && item0 <= 0x7FFFFFFFFFFF)
+                // Language / staff-relationship / club-relationship term (native RVA 0x387AF85..0x387B4C5)
+                ComputeRelFactors(B, off8, team, club, ref langInit, ref staffRelSum, ref teamRelSum, ref relRawSigned, ref relTerm, ref langFallback);
+
+                // Pure-memory team-status bonus m2 (native helper RVA 0x126BBE0) and club-status m3 when m2 == 0.
+                long c18b = R64(club + 0x18), c18e = R64(club + 0x20);
+                long item0 = (IsPtr(c18b) && c18e != c18b) ? R64(c18b) : 0;
+                if (IsPtr(item0))
                 {
-                    if (ReadI64(item0 + 0x30, out long i30) && i30 != 0 && ReadI64(item0 + 0x50, out long i50) && i50 != 0
-                        && Sub126BBE0(item0))
-                        m2Term = 1;
+                    long i30 = R64(item0 + 0x30), i50 = R64(item0 + 0x50);
+                    if (i30 != 0 && i50 != 0 && Sub126BBE0(i50)) m2Term = 1;
                 }
+                if (m2Term == 0)
+                    m3Term = ComputeM3(club, out m3Raw);
             }
 
-            int total = isFull
-                ? pers + facTerm + listedTerm + moraleTerm + atmTerm + capTerm + m2Term
+            int sumRaw = isFull
+                ? pers + facTerm + listedTerm + moraleTerm + atmTerm + relTerm + capTerm + m2Term + (m2Term == 0 ? m3Term : 0)
                 : pers + listedTerm + moraleTerm;
-            total = Math.Max(1, Math.Min(20, total));
+            int total = Math.Max(1, Math.Min(20, sumRaw));
 
             s.RollNative = true;
             s.RollFullBranch = isFull;
@@ -626,81 +782,453 @@ namespace FM27GrowthOverlay
             s.RollAtmTerm = atmTerm;
             s.RollCapTerm = capTerm;
             s.RollM2Term = m2Term;
+            s.RollM3Term = m2Term == 0 ? m3Term : 0;
+            s.RollM3Raw = m3Raw;
+            s.RollLangInit = langInit;
+            s.RollStaffRelSum = staffRelSum;
+            s.RollTeamRelSum = teamRelSum;
+            s.RollRelRawSigned = relRawSigned;
+            s.RollRelTerm = relTerm;
+            s.RollLangFallback = langFallback;
             s.RollNativeScore = total;
         }
 
-        // Pure memory equivalent of native RVA 0x1155D00: inherits parent club facilities and takes max with linked clubs.
+        // Pure memory equivalent of native RVA 0x1155D00 (exact port incl. 0x1001F0 parent mask and link-flag rules).
+        static readonly Dictionary<long, (long at, int eff)> s_facEffCache = new();
+        static int ReadFacEffCached(long club)
+        {
+            long now = Environment.TickCount64;
+            lock (s_facEffCache)
+            {
+                if (s_facEffCache.TryGetValue(club, out var v) && now - v.at < 15000) return v.eff;
+            }
+            int eff = ReadFacEff(club, true, 0);
+            lock (s_facEffCache)
+            {
+                if (s_facEffCache.Count > 5000) s_facEffCache.Clear();
+                s_facEffCache[club] = (now, eff);
+            }
+            return eff;
+        }
+
         static int ReadFacEff(long club, bool withChildren, int depth)
         {
-            if (club < 0x10000 || club > 0x7FFFFFFFFFFF || depth > 6) return 0;
-            long cb = 0, ce = 0;
-            ReadI64(club + 0x118, out cb); ReadI64(club + 0x120, out ce);
-            bool validVec = cb >= 0x10000 && cb < ce && (ce - cb) <= 1024;
-            bool flag163 = ReadByteAt(club + 0x163, out byte f163) && (f163 & 0x10) != 0;
-
-            if (!flag163 && validVec)
+            if (!IsPtr(club) || depth > 8) return 0;
+            // Parent club inheritance (tail recursion in native; loop here with cycle guard)
+            var seen = new HashSet<long>();
+            while (seen.Add(club))
             {
-                for (long p = cb; p < ce; p += 8)
+                long cb = R64(club + 0x118), ce = R64(club + 0x120);
+                bool validVec = IsPtr(cb) && ce > cb && (ce - cb) <= 16384;
+                if ((R8(club + 0x163) & 0x10) == 0 && validVec)
                 {
-                    if (!ReadI64(p, out long e) || e < 0x10000) continue;
-                    ReadI64(e + 8, out long e8);
-                    if (e8 != club) continue;
-                    int t = ReadByteAt(e + 0x30, out byte tb) ? tb : 0;
-                    if (t == 4 || t == 5 || t == 6 || t == 7 || t == 16 || t == 20)
+                    byte[] links = new byte[ce - cb];
+                    if (Read(cb, links))
                     {
-                        if (ReadI64(e, out long parent) && parent >= 0x10000 && parent != club)
-                            return ReadFacEff(parent, true, depth + 1);
+                        long parent = 0;
+                        for (int i = 0; i + 8 <= links.Length; i += 8)
+                        {
+                            long r9 = BitConverter.ToInt64(links, i);
+                            if (!IsPtr(r9) || R64(r9 + 8) != club) continue;
+                            int t = R8(r9 + 0x30);
+                            if (t <= 20 && ((0x1001F0 >> t) & 1) != 0)
+                            {
+                                long par = R64(r9);
+                                if (IsPtr(par)) { parent = par; break; }
+                            }
+                        }
+                        if (parent != 0) { club = parent; continue; }
                     }
                 }
+                break;
             }
 
-            int baseFac = 0;
-            if (ReadI64(club + 0x100, out long info) && info >= 0x10000 && info <= 0x7FFFFFFFFFFF
-                && ReadByteAt(info + 0x120, out byte bf)) baseFac = bf;
+            long info = R64(club + 0x100);
+            int baseFac = IsPtr(info) ? R8(info + 0x120) : 0;
             if (!withChildren) return baseFac;
 
-            int best = baseFac;
-            Span<byte> tmp = stackalloc byte[4];
-            if (validVec)
+            int best = baseFac, lastAl = baseFac;
+            long vb = R64(club + 0x118), ve = R64(club + 0x120);
+            if (IsPtr(vb) && ve > vb && (ve - vb) <= 16384)
             {
-                for (long p = cb; p < ce; p += 8)
+                byte[] raw = new byte[ve - vb];
+                if (Read(vb, raw))
                 {
-                    if (!ReadI64(p, out long e) || e < 0x10000) continue;
-                    ReadI64(e, out long c1); ReadI64(e + 8, out long c2);
-                    if (c1 < 0x10000 || c2 < 0x10000) continue;
-                    int t = ReadByteAt(e + 0x30, out byte tb) ? tb : 0;
-                    if ((t >= 4 && t <= 8) || t == 20) continue;
-                    int flags = 0;
-                    if (Read(e + 0x1C, tmp)) flags = BitConverter.ToInt32(tmp);
-                    int val = ReadFacEff(c1, false, depth + 1);
-                    if (c2 == club)
+                    for (int i = 0; i + 8 <= raw.Length; i += 8)
                     {
-                        if ((flags & 0x400) != 0) val /= 2;
-                        if ((flags & 0x10000) != 0) val = ReadFacEff(c1, false, depth + 1);
+                        long rcx = BitConverter.ToInt64(raw, i);
+                        if (!IsPtr(rcx)) continue;
+                        long rdi = R64(rcx), rsi = R64(rcx + 8);
+                        if (!IsPtr(rdi) || !IsPtr(rsi)) continue;
+                        int t = R8(rcx + 0x30);
+                        if (t >= 4 && t <= 8 || t == 20) continue;
+                        int flags = R32(rcx + 0x1C);
+                        if (rsi == club && (flags & 0x400) != 0) lastAl = ReadFacEff(rdi, false, depth + 1) / 2;
+                        if (rsi == club && (flags & 0x10000) != 0) lastAl = ReadFacEff(rdi, false, depth + 1);
+                        if (rdi == club && (flags & 0x40000) != 0) lastAl = ReadFacEff(rsi, false, depth + 1);
+                        sbyte sal = unchecked((sbyte)lastAl), sbpl = unchecked((sbyte)baseFac), sbest = unchecked((sbyte)best);
+                        if (sal > sbpl && sal > sbest) best = lastAl & 0xFF;
                     }
-                    if (c1 == c2 && (flags & 0x40000) != 0) val = ReadFacEff(c2, false, depth + 1);
-                    if (val > best) best = val;
                 }
             }
             return best;
         }
 
+        // Pure memory equivalent of RVA 0x126BBE0 (input is i50 = Q[item0+0x50]; native first reads c = Q[i50+0xB0]).
         static bool Sub126BBE0(long item)
         {
-            if (!ReadI64(item + 0xB0, out long c) || c < 0x10000 || c > 0x7FFFFFFFFFFF) return false;
-            byte[] d = new byte[0x510];
-            if (!Read(c, d)) return false;
-            if (d[0x4A8] == 3) return true;
-            if (BitConverter.ToInt64(d, 0x4F8) != 0) return false;
-            if ((d[0x36] & 2) != 0) return false;
-            if (BitConverter.ToUInt16(d, 0x39E) == 0xFFFD) return false;
-            long rax = BitConverter.ToInt64(d, 0x370);
-            if (rax < 0x10000 || rax > 0x7FFFFFFFFFFF || !ReadByteAt(rax + 0x22C, out byte subB)) return false;
+            if (!IsPtr(item)) return false;
+            long c = R64(item + 0xB0);
+            if (!IsPtr(c)) return false;
+            if (R8(c + 0x4A8) == 3) return true;
+            if (R64(c + 0x4F8) != 0) return true;
+            if ((R8(c + 0x36) & 2) != 0) return true;
+            if (R16(c + 0x39E) == 0xFFFD) return false;
+            long rax = R64(c + 0x370);
+            if (!IsPtr(rax)) return false;
+            byte subB = R8(rax + 0x22C);
             if (subB == 3) return true;
             if (subB != 1) return false;
-            int b3a6 = d[0x3A6];
+            int b3a6 = R8(c + 0x3A6);
             if (b3a6 >= 0x69 && b3a6 < 0x69 + 6 || b3a6 == 8) return true;
             return b3a6 >= 0x6F && b3a6 < 0x6F + 12 || b3a6 == 0x17;
+        }
+
+        // Pure memory equivalent of team-state correction m3 (native RVA 0x387B642..0x387B6D0; input helper RVA 0x1C9D6F0).
+        static int ComputeM3(long club, out int rawVal)
+        {
+            rawVal = 0;
+            long c18b = R64(club + 0x18), c18e = R64(club + 0x20);
+            if (!IsPtr(c18b) || c18e == c18b) return 0;
+            long item0 = R64(c18b);
+            if (!IsPtr(item0)) return 0;
+            long pA0 = R64(item0 + 0xA0);
+            long m3obj = IsPtr(pA0) ? R64(pA0 + 0xC8) : 0;
+            if (!IsPtr(m3obj)) return 0;
+            int v74 = R8(m3obj + 0x74);
+            if (v74 > 4 || ((0x1A >> v74) & 1) == 0) return 0;
+            int raw = unchecked((sbyte)R8(m3obj + 0xCB));
+            rawVal = raw;
+            if (raw > 70) return 2;
+            if (raw > 40) return 1;
+            if (raw >= -40) return 0;
+            if (raw >= -70) return -1;
+            return -2;
+        }
+
+        // ---- Pure memory equivalent of native relationship check RVA 0x122BE90 ----
+        static int RelTableVal(int b28)
+        {
+            switch (b28)
+            {
+                case 9: return 23; case 10: return 21; case 11: return 19; case 12: return 18;
+                case 18: return 20; case 21: return 21; case 29: return 17; case 33: return 22;
+                case 36: return 19; case 37: return 18; case 43: return 23;
+                default: break;
+            }
+            if ((b28 >= 13 && b28 <= 17) || b28 == 19 || b28 == 20 || (b28 >= 22 && b28 <= 28)
+                || b28 == 30 || b28 == 31 || b28 == 32 || b28 == 34 || b28 == 35 || (b28 >= 38 && b28 <= 42))
+                return 100;
+            return 100; // 10/21 also map to 21 via table above; all remaining default keys map to 100
+        }
+
+        static int RelCheck(long obj)
+        {
+            if (!IsPtr(obj)) return 0;
+            long p30 = R64(obj + 0x30);
+            if (IsPtr(p30))
+            {
+                byte b2f = R8(obj + 0x2F);
+                long baseAddr = R64(p30 + (b2f == 0 ? 0xD8 : 0x170));
+                if (IsPtr(baseAddr))
+                {
+                    int idx = R8(p30 + 0xB9);
+                    long t = R64(baseAddr + idx * 8L + 0x108);
+                    if (IsPtr(t))
+                    {
+                        int limit = R8(t + 0x884);
+                        int v2c = R8(obj + 0x2C);
+                        int sV2c = unchecked((sbyte)v2c);
+                        int cl;
+                        if (sV2c > 0 && v2c != 100) cl = v2c;
+                        else
+                        {
+                            uint r8d = unchecked(0xFFF76B23u + (uint)R32(obj + 0xC));
+                            if (r8d < 2) cl = 0x15;
+                            else
+                            {
+                                int b28 = R8(obj + 0x28);
+                                cl = RelTableVal(b28);
+                            }
+                        }
+                        return (cl > 0 && cl <= limit) ? 1 : 0;
+                    }
+                }
+            }
+            int fb28 = R8(obj + 0x28);
+            int d = (fb28 - 10) & 0xFF;
+            if (d < 0x1C && ((0x0C800907u >> d) & 1u) != 0) return 1;
+            return (fb28 == 9 || fb28 == 0x2B) ? 1 : 0;
+        }
+
+        static int Vt50Val(long obj)
+        {
+            if (!IsPtr(obj)) return 0;
+            long vt = R64(obj);
+            long fn = IsPtr(vt) ? R64(vt + 0x50) : 0;
+            if (s_mod != 0 && fn - s_mod == 0x3265b0) return R8(obj + 0x26);
+            if (IsPtr(fn))
+            {
+                Span<byte> code = stackalloc byte[8];
+                if (RBytes(fn, code))
+                {
+                    if (code[0] == 0x0F && code[1] == 0xB6 && code[2] == 0x41 && code[4] == 0xC3) return R8(obj + code[3]);
+                    if (code[0] == 0x8A && code[1] == 0x41 && code[3] == 0xC3) return R8(obj + code[2]);
+                }
+            }
+            return 0;
+        }
+
+        static long GetInner3C0(long adj)
+        {
+            if (!IsPtr(adj)) return 0;
+            long vt = R64(adj);
+            long fn = IsPtr(vt) ? R64(vt + 0x3C0) : 0;
+            if (s_mod != 0 && fn - s_mod == 0x18d29e0)
+            {
+                int eax = unchecked(-R32(adj - 4));
+                long rdx = adj + (long)eax;
+                long X = R64(adj + (long)eax - 0x100);
+                if (!IsPtr(X)) return 0;
+                int offX = R32(X + 8);
+                return R64(offX + rdx - 0x80);
+            }
+            return 0;
+        }
+
+        static bool FilterItemBa0(long p)
+        {
+            if (!IsPtr(p)) return false;
+            long adj = p + R32(R64(p) + 4);
+            long rsi = GetInner3C0(adj);
+            if (!IsPtr(rsi)) return false;
+            long c10 = R64(rsi + 0x10);
+            int bpl = (c10 != 0 && R8(c10 + 0x28) == 0) ? 1 : 0;
+            int x50 = Vt50Val(rsi) & 0xFE;
+            uint ux = (uint)(x50 - 2);
+            if (ux <= 0x3Eu && ((0x4000000101140001UL >> (int)ux) & 1UL) != 0) return c10 != 0;
+            if ((bpl | (x50 != 0x10 ? 1 : 0)) == 0) return c10 != 0;
+            return R64(rsi + 0xA0) != 0;
+        }
+
+        static readonly Dictionary<long, (long at, List<long> items)> s_staffListCache = new();
+        static List<long> StaffListCached(long club)
+        {
+            long now = Environment.TickCount64;
+            lock (s_staffListCache)
+            {
+                if (s_staffListCache.TryGetValue(club, out var v) && now - v.at < 10000) return v.items;
+            }
+            var items = StaffList(club);
+            lock (s_staffListCache)
+            {
+                if (s_staffListCache.Count > 2000) s_staffListCache.Clear();
+                s_staffListCache[club] = (now, items);
+            }
+            return items;
+        }
+
+        static List<long> StaffList(long club)
+        {
+            var raw = new List<long>();
+            if (!IsPtr(club)) return raw;
+            long vb = R64(club + 0x78), ve = R64(club + 0x80);
+            if (!IsPtr(vb) || ve <= vb || (ve - vb) > 8 * 1024) return raw;
+            byte[] buf = new byte[ve - vb];
+            if (!Read(vb, buf)) return raw;
+            int count = buf.Length / 8;
+            var ptrs = new long[count];
+            for (int i = 0; i < count; i++) ptrs[i] = BitConverter.ToInt64(buf, i * 8);
+
+            long gobj = s_mod != 0 ? R64(s_mod + 0x58D9628) : 0;
+            bool flagOk = IsPtr(gobj) && (R8(gobj + 0x5A) & 4) != 0;
+            byte ba = R8(club + 0xBA);
+            foreach (long p in ptrs)
+            {
+                if (!IsPtr(p)) continue;
+                if (!flagOk || ba != 0 || FilterItemBa0(p)) raw.Add(p);
+            }
+            return raw;
+        }
+
+        static void ComputeRelFactors(long B, int off8, long team, long club,
+            ref int langInit, ref int staffRelSum, ref int teamRelSum, ref int relRawSigned, ref int relTerm, ref bool langFallback)
+        {
+            long langKey = 0, item0 = 0;
+            long c18b = R64(club + 0x18), c18e = R64(club + 0x20);
+            if (IsPtr(c18b) && c18e != c18b) item0 = R64(c18b);
+            if (IsPtr(item0))
+            {
+                long p80 = R64(item0 + 0x80);
+                if (IsPtr(p80))
+                {
+                    long vtp = R64(p80);
+                    if (IsPtr(vtp)) langKey = p80 + R32(vtp + 4);
+                }
+                else langFallback = true;
+            }
+            else langFallback = true;
+            if (langKey == 0) langFallback = true;
+
+            // Player language vector: 16-byte entries (key +0, type +0xB, flag +0xC)
+            long vp = R64(B + off8 + 0x58);
+            long lb = IsPtr(vp) ? R64(vp) : 0, le = IsPtr(vp) ? R64(vp + 8) : 0;
+            long[] lkeys = Array.Empty<long>(); byte[] ltypes = Array.Empty<byte>(), lflags = Array.Empty<byte>();
+            int nLang = 0;
+            if (IsPtr(lb) && le > lb && (le - lb) % 16 == 0 && (le - lb) <= 16 * 4096)
+            {
+                byte[] raw = new byte[le - lb];
+                if (Read(lb, raw))
+                {
+                    nLang = raw.Length / 16;
+                    lkeys = new long[nLang]; ltypes = new byte[nLang]; lflags = new byte[nLang];
+                    for (int i = 0; i < nLang; i++)
+                    {
+                        int b0 = i * 16;
+                        lkeys[i] = BitConverter.ToInt64(raw, b0);
+                        ltypes[i] = raw[b0 + 11];
+                        lflags[i] = raw[b0 + 12];
+                    }
+                }
+            }
+
+            int li = 0; bool foundLang1 = false;
+            for (int i = 0; i < nLang; i++)
+            {
+                if (lkeys[i] == langKey && ltypes[i] == 1)
+                {
+                    li = 3;
+                    if (lflags[i] != 0) foundLang1 = true;
+                    break;
+                }
+            }
+            if (!foundLang1)
+            {
+                li = 0;
+                for (int i = 0; i < nLang; i++)
+                {
+                    if (lkeys[i] == langKey && ltypes[i] == 2)
+                    {
+                        li = lflags[i] != 0 ? -3 : 0;
+                        break;
+                    }
+                }
+            }
+            langInit = li;
+
+            int r14b = IsPtr(team) ? ((RelCheck(team) ^ 1) & 0xFF) : 1;
+            int staffSum = 0;
+            var staffItems = StaffListCached(club);
+            foreach (long p in staffItems)
+            {
+                if (!IsPtr(p)) continue;
+                long vt = R64(p);
+                if (!IsPtr(vt)) continue;
+                int offB8 = R32(vt + 8);
+                long r15 = R64(p + (long)offB8 + 0x80);
+                bool skip;
+                if (IsPtr(r15))
+                {
+                    int v50 = Vt50Val(r15);
+                    long c10 = R64(r15 + 0x10);
+                    if (v50 >= 2 && c10 != 0) skip = r14b == RelCheck(c10);
+                    else skip = r14b == 0;
+                }
+                else skip = r14b == 0;
+                if (skip) continue;
+
+                long keyR8 = p + R32(vt + 4);
+                bool m1Hit = false;
+                for (int i = 0; i < nLang; i++)
+                {
+                    if (lkeys[i] == keyR8 && ltypes[i] == 1)
+                    {
+                        if (lflags[i] != 0) m1Hit = true;
+                        break;
+                    }
+                }
+                int Val20()
+                {
+                    int v;
+                    if (IsPtr(r15)) v = Vt50Val(r15);
+                    else
+                    {
+                        long alt = R64(p + (long)offB8 + 0x88);
+                        long inner = IsPtr(alt) ? R64(alt) : 0;
+                        v = IsPtr(inner) ? Vt50Val(inner) : 0;
+                    }
+                    return (v & 0xFE) == 0x14 ? 1 : 0;
+                }
+                if (m1Hit) staffSum += Val20() == 1 ? 2 : 1;
+                else
+                {
+                    for (int i = 0; i < nLang; i++)
+                    {
+                        if (lkeys[i] == keyR8 && ltypes[i] == 2)
+                        {
+                            if (lflags[i] != 0) staffSum -= (Val20() == 1 ? 2 : 1);
+                            break;
+                        }
+                    }
+                }
+            }
+            staffRelSum = staffSum;
+
+            int teamSum = 0;
+            long t38 = IsPtr(team) ? R64(team + 0x38) : 0, t40 = IsPtr(team) ? R64(team + 0x40) : 0;
+            if (IsPtr(t38) && t40 > t38 && (t40 - t38) <= 8 * 4096 && nLang > 0)
+            {
+                byte[] tbuf = new byte[t40 - t38];
+                if (Read(t38, tbuf))
+                {
+                    int cnt = tbuf.Length / 8;
+                    for (int k = 0; k < cnt; k++)
+                    {
+                        long r9p = BitConverter.ToInt64(tbuf, k * 8);
+                        long key3 = 0;
+                        if (IsPtr(r9p))
+                        {
+                            long r9p8 = R64(r9p + 8);
+                            if (IsPtr(r9p8)) key3 = r9p + R32(r9p8 + 4) + 8;
+                        }
+                        int addv = 0; bool got = false;
+                        for (int i = 0; i < nLang; i++)
+                        {
+                            if (lkeys[i] == key3 && ltypes[i] == 1)
+                            {
+                                if (lflags[i] != 0) { addv = 1; got = true; }
+                                break;
+                            }
+                        }
+                        if (!got)
+                        {
+                            for (int i = 0; i < nLang; i++)
+                            {
+                                if (lkeys[i] == key3 && ltypes[i] == 2)
+                                {
+                                    addv = lflags[i] != 0 ? -1 : 0;
+                                    break;
+                                }
+                            }
+                        }
+                        teamSum += addv;
+                    }
+                }
+            }
+            teamRelSum = teamSum;
+            int totalR13 = li + staffSum + teamSum;
+            relRawSigned = unchecked((sbyte)(totalR13 & 0xFF));
+            relTerm = Math.Max(-5, Math.Min(5, relRawSigned));
         }
 
         static bool IsPlayer(ReadOnlySpan<byte> b, int at, int kind, int id) =>
@@ -977,8 +1505,13 @@ namespace FM27GrowthOverlay
 
         static bool Read(long addr, Span<byte> dst)
         {
+            int len = dst.Length;
+            long r;
             fixed (byte* d = dst)
-                return ReadProcessMemory(s_proc, (IntPtr)addr, d, (IntPtr)dst.Length, out var n) && (long)n == dst.Length;
+                r = ReadProcessMemory(s_proc, (IntPtr)addr, d, (IntPtr)len, out var n) && (long)n == len ? 1 : 0;
+            Interlocked.Increment(ref s_rpmCalls);
+            Interlocked.Add(ref s_rpmBytes, len);
+            return r == 1;
         }
 
         static bool ReadI32(long addr, out int v) { int x; bool ok = Read(addr, new Span<byte>(&x, 4)); v = x; return ok; }

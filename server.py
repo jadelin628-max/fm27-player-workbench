@@ -130,7 +130,7 @@ def _maybe_fill_cn(data: dict, use_cn: bool) -> dict:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "FM27PlayerWorkbench/1.0.0"
+    server_version = "FM27PlayerWorkbench/1.1.0"
 
     def log_message(self, fmt, *args):  # 安静一点，只打印错误
         if len(args) >= 2 and str(args[1]).startswith(("4", "5")):

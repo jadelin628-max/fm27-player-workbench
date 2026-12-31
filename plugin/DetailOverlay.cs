@@ -137,7 +137,7 @@ namespace FM27GrowthOverlay
             s_estBodyH = est;
         }
 
-        // ---- Tooltip (hover summary; stays up briefly after mouse leaves the label) ----
+        // ---- Tooltip (hover summary; disappears immediately when cursor leaves the label) ----
         internal static void OnLabelHover(PlayerSnapshot snap, VisualElement labelEl, string kindFocus)
         {
             s_tipHideAt = 0f;
@@ -146,8 +146,7 @@ namespace FM27GrowthOverlay
 
         internal static void OnLabelUnhover()
         {
-            // Grace period so the tooltip does not vanish while the cursor moves toward it.
-            if (s_tip != null) s_tipHideAt = Time.realtimeSinceStartup + 2.0f;
+            HideTooltip();
         }
 
         internal static void ShowTooltip(PlayerSnapshot snap, VisualElement near, string kindFocus)
@@ -364,7 +363,7 @@ namespace FM27GrowthOverlay
                 btns.style.flexShrink = new StyleFloat(0f);
                 btns.Add(MakeButton("刷新", "#1E293B", "#334155", "#93C5FD", () =>
                 {
-                    if (s_winPerson != 0 && Memory.TryGetSnapshot(s_winPerson, out var s2)) RebuildBody(s2);
+                    if (s_winPerson != 0 && Memory.TryGetSnapshot(s_winPerson, out var s2, true)) RebuildBody(s2);
                 }));
                 btns.Add(MakeButton("上一页", "#1E293B", "#334155", "#E2E8F0", () => ApplyScroll(s_scrollY - ViewStep())));
                 btns.Add(MakeButton("下一页", "#1E293B", "#334155", "#E2E8F0", () => ApplyScroll(s_scrollY + ViewStep())));

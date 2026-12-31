@@ -116,9 +116,32 @@ namespace FM27GrowthOverlay
             return "顶" + g.EffCap.ToString(CultureInfo.InvariantCulture) + " · " + g.Grade;
         }
 
+        // Compact market value in GBP (FM style: £4.5M / £850K / £900).
+        public static string FormatMoney(long value)
+        {
+            if (value < 0) return "";
+            var ic = CultureInfo.InvariantCulture;
+            if (value >= 1_000_000)
+            {
+                double m = value / 1_000_000.0;
+                string txt = m >= 100 ? m.ToString("0", ic) : m.ToString("0.##", ic);
+                return "£" + txt + "M";
+            }
+            if (value >= 10_000)
+            {
+                double k = value / 1_000.0;
+                string txt = k >= 100 ? k.ToString("0", ic) : k.ToString("0.#", ic);
+                return "£" + txt + "K";
+            }
+            return "£" + value.ToString(ic);
+        }
+
+        public static string FormatMoneyFull(long value) =>
+            value < 0 ? "" : "£" + value.ToString("N0", CultureInfo.InvariantCulture);
+
         // Header / hover popup text:
-        // "CA 83 · PA 146 | 5档 顶146 | 成长S·爆发 2年+48.5 | 打分 212.5"
-        public static string FormatHeader(int ca, int pa, int tier, double score, GrowthResult g, bool showScore)
+        // "CA 83 · PA 146 | 5档 顶146 | 成长S·爆发 2年+48.5 | 打分 212.5 | 身价 £4.5M"
+        public static string FormatHeader(int ca, int pa, int tier, double score, GrowthResult g, bool showScore, long transferValue = -1)
         {
             var ic = CultureInfo.InvariantCulture;
             string paTxt = pa > 0 ? pa.ToString(ic) : "范围码";
@@ -129,6 +152,8 @@ namespace FM27GrowthOverlay
                 parts.Add($"成长{g.Grade}({GradeLabel(g.Grade)}) 2年+{F1(g.D24)}");
             if (showScore && score >= 0)
                 parts.Add($"打分 {F1(score)}");
+            if (transferValue >= 0)
+                parts.Add($"身价 {FormatMoney(transferValue)}");
             return string.Join("  |  ", parts);
         }
     }

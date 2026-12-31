@@ -297,7 +297,7 @@ namespace FM27GrowthOverlay
                 {
                     if (t.Mode == Mode.Header)
                     {
-                        t.Text = Logic.FormatHeader(snap.Ca, snap.Pa, snap.Tier, snap.Score, snap.Growth, S.ShowScore.Value);
+                        t.Text = Logic.FormatHeader(snap.Ca, snap.Pa, snap.Tier, snap.Score, snap.Growth, S.ShowScore.Value, snap.TransferValue);
                         t.ColorHex = snap.Growth != null ? Logic.GradeColorHex(snap.Growth.Grade) : null;
                     }
                     else if (kind == AbilityKind.Current)

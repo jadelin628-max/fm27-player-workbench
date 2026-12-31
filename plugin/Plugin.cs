@@ -14,7 +14,7 @@ namespace FM27GrowthOverlay
     public class Plugin : BasePlugin
     {
         public const string Guid = "com.jadelin628.fm27growth";
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
 
         internal static ManualLogSource L;
         internal static Settings S;

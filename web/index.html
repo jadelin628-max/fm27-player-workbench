@@ -478,7 +478,7 @@ details.mini[open] summary::before{transform:rotate(90deg)}
           <h1 id="pageTitle">球队总览</h1>
           <p id="pageSub"></p>
         </div>
-        <span class="chip" id="appVerBadge" style="cursor:default;align-self:center;margin-left:10px" title="应用版与游戏内插件使用统一版本号，与 GitHub Release 标签同步">v1.0.0</span>
+        <span class="chip" id="appVerBadge" style="cursor:default;align-self:center;margin-left:10px" title="应用版与游戏内插件使用统一版本号，与 GitHub Release 标签同步">v1.1.0</span>
         <div class="top-actions">
           <select id="saveSelect" class="save-select" title="选择要读取的存档"></select>
           <button id="langBtn" class="btn" title="一键切换球员中文名 / 英文原名显示（无需重新读取存档）">中文名：开</button>
@@ -1288,7 +1288,7 @@ function renderMeta(){
     '<span>存档 <b>'+esc(d.save)+'</b></span>'+
     '<span>游戏日期 <b>'+esc(d.game_date)+'</b></span>'+
     '<span>游戏版本 <b>'+esc(d.build)+'</b></span>'+
-    '<span>工具版本 <b>v'+esc(d.app_version || '1.0.0')+'</b></span>'+
+    '<span>工具版本 <b>v'+esc(d.app_version || '1.1.0')+'</b></span>'+
     '<span>执教 <b>'+esc(mine)+'</b></span>'+
     '<span>训练设施 <b>'+esc(facTxt)+'</b></span>'+
     '<span>读取于 <b>'+esc(gen)+'</b>（'+d.parse_seconds+'s'+(d.read_mode==='parallel'?'·并行':'')+'）</span>';
@@ -2145,7 +2145,7 @@ function renderAbout(){
   view.innerHTML =
   '<div class="panel pad">'+
   '<div class="prose">'+
-    '<h2>口径说明与来源 <span class="muted" style="font-size:13px;font-weight:400">工具版本 v1.0.0（应用与游戏内插件统一版本）</span></h2>'+
+    '<h2>口径说明与来源 <span class="muted" style="font-size:13px;font-weight:400">工具版本 v1.1.0（应用与游戏内插件统一版本）</span></h2>'+
     '<p>本工具是一个<b>只读存档分析器</b>：把 FM27 存档中的隐藏档位字节、球员属性、身价、合同、赛季统计与位置熟练度拼在一起，供单机养成与交易决策参考。不同模块的证据强度不同，下面逐项标明。</p>'+
 
     '<h3>一、隐藏档位 Progression Factor（已确认度最高）</h3>'+

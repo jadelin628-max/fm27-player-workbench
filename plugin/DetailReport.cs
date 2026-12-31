@@ -36,6 +36,18 @@ namespace FM27GrowthOverlay
             return row[0] + "%、" + row[1] + "%、" + row[2] + "%、" + row[3] + "%、" + row[4] + "%";
         }
 
+        // Joins numbers with + / − so negative terms read naturally (e.g. "6 + 3 − 3 + 1").
+        static string SumExpr(params int[] vals)
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < vals.Length; i++)
+            {
+                if (i > 0) sb.Append(vals[i] < 0 ? " − " : " + ");
+                sb.Append(Math.Abs(vals[i]).ToString(IC));
+            }
+            return sb.ToString();
+        }
+
         // Short, friendly coaching advice in natural Chinese.
         static List<string> AdviceLines(PlayerSnapshot s, GrowthResult g)
         {
@@ -92,7 +104,7 @@ namespace FM27GrowthOverlay
         {
             var list = new List<ReportLine>();
             string who = string.IsNullOrEmpty(s.PlayerName) ? "这名球员" : s.PlayerName;
-            list.Add(new ReportLine(who + "（左键点击这里看完整计算过程）", "#93C5FD", 13));
+            list.Add(new ReportLine(who + "（左键点击旁边的信息标签可打开完整详情）", "#93C5FD", 13));
 
             var g = s.Growth;
             if (g != null)
@@ -118,8 +130,8 @@ namespace FM27GrowthOverlay
             else if (s.IsGk)
                 list.Add(new ReportLine("属性打分：门将不适用这套打分表，所以不计分。", "#9CA3AF"));
 
-            string ageSrc = s.AgeFromGame ? "游戏内直接读取" : (s.AgeFromCache ? "工作台存档数据" : "配置默认值");
-            list.Add(new ReportLine($"参考数值：{s.Age} 岁（{ageSrc}）· 职业素养 {s.Pro} · 雄心 {s.Amb} · 意志力 {s.Det} · 训练设施 {s.Facilities}" + (s.AtmFromGame ? $" · 俱乐部氛围 {s.Atm}" : "") + (s.RollNative ? $" · 原生直读抽签分 {s.RollNativeScore}" : ""), "#9CA3AF", 11));
+            string tvText = s.TvFromGame && s.TransferValue >= 0 ? $" · 身价 {Logic.FormatMoney(s.TransferValue)}" : "";
+            list.Add(new ReportLine($"参考数值：{s.Age} 岁 · 职业素养 {s.Pro} · 雄心 {s.Amb} · 意志力 {s.Det} · 训练设施 {s.Facilities}" + (s.AtmFromGame ? $" · 俱乐部氛围 {s.Atm}" : "") + (s.RollNative ? $" · 抽签分 {s.RollNativeScore}" : "") + tvText, "#9CA3AF", 11));
             return list;
         }
 
@@ -174,23 +186,35 @@ namespace FM27GrowthOverlay
                 if (s.RollNative)
                 {
                     rs = s.RollNativeScore;
-                    list.Add(new ReportLine("下面是从游戏内存直接逐项读出的原生抽签分因子（已按游戏原生代码的整数取整与单项夹紧规则计算，不是简单估算）：", "#93C5FD"));
+                    list.Add(new ReportLine("下面是直接从游戏内存逐项读出的抽签分因子，按原生代码的整数取整与单项夹紧规则计算：", "#93C5FD"));
                     list.Add(new ReportLine($"1. 性格基础项 = 夹在 −4～16 之间的「(职业 {s.Pro} + 雄心 {s.Amb} + 意志力 {s.Det}) ÷ 3 − 4」（整数除法向零取整）= {s.RollBasePers} 分"));
                     if (s.RollFullBranch)
                     {
-                        list.Add(new ReportLine($"2. 训练设施项 = 有效设施 {s.RollEffFac} ÷ 4（夹在 0～5；含关联母队设施继承，非单纯本俱乐部面板值）= {s.RollFacTerm} 分"));
+                        list.Add(new ReportLine($"2. 训练设施项 = 有效设施 {s.RollEffFac} ÷ 4（夹在 0～5；含母队/关联俱乐部设施继承，不一定是本俱乐部面板值）= {s.RollFacTerm} 分"));
                         list.Add(new ReportLine($"3. 被挂牌扣分：{(s.RollListedTerm < 0 ? "他当前被挂牌出售/外租，扣 3 分" : "他当前未被挂牌，不扣分")}（{s.RollListedTerm} 分）"));
                         list.Add(new ReportLine($"4. 士气修正 = (士气 {s.Morale} − 10) ÷ 2（向零取整）= {s.RollMoraleTerm} 分"));
                         list.Add(new ReportLine($"5. 俱乐部氛围修正 = (氛围 {s.Atm} − 10) ÷ 3（向零取整）= {s.RollAtmTerm} 分"));
-                        list.Add(new ReportLine($"6. 队长/副队长加分（领导力 ≥ 9 时生效）：队长 +2、副队长 +1 → 他当前加 {s.RollCapTerm} 分"));
-                        list.Add(new ReportLine($"7. 队伍状态奖励（原生纯内存条件判定）：加 {s.RollM2Term} 分"));
-                        list.Add(new ReportLine($"合计原生直读抽签分 = {s.RollBasePers} + {s.RollFacTerm} + {s.RollListedTerm} + {s.RollMoraleTerm} + {s.RollAtmTerm} + {s.RollCapTerm} + {s.RollM2Term} = {s.RollBasePers + s.RollFacTerm + s.RollListedTerm + s.RollMoraleTerm + s.RollAtmTerm + s.RollCapTerm + s.RollM2Term} → 夹在 1～20 得 {rs} 分。", "#A7F3D0"));
-                        list.Add(ReportLine.Muted("未包含的少量内部回调项（诚实说明）：游戏原生抽签分还有「语言/国籍与职员关系项」（原生夹在 −5～+5）和末尾两项需调用游戏内部函数才能算出的浮动（一项 0 / −1 / −3，一项 0 / +2）。为了绝不往游戏进程里注入或执行代码，插件只纯读内存、不调用这些回调函数，因此上面的原生直读分与游戏最终掷骰分之间可能有约 −8～+7 分的浮动（多数普通球员偏差很小）。已读的挂牌 −3、氛围、设施继承、队长加分等全部是原生真实值。"));
+                        list.Add(new ReportLine($"6. 主要语言初始项（按俱乐部主要语言与球员语言熟练标记判定）：熟练 +3、掌握不佳 −3、其他 0 → 本项 {s.RollLangInit} 分"));
+                        list.Add(new ReportLine($"7. 语言与关系综合项 = 初始语言 {s.RollLangInit} + 职员关系加减 {s.RollStaffRelSum} + 队内关系加减 {s.RollTeamRelSum} = {s.RollLangInit + s.RollStaffRelSum + s.RollTeamRelSum} → 夹在 −5～+5 得 {s.RollRelTerm} 分"));
+                        list.Add(new ReportLine($"8. 队长/副队长加分（领导力 ≥ 9 时生效）：队长 +2、副队长 +1 → 他当前加 {s.RollCapTerm} 分"));
+                        list.Add(new ReportLine($"9. 队伍状态奖励（内存条件判定）：加 {s.RollM2Term} 分"));
+                        if (s.RollM2Term == 0)
+                            list.Add(new ReportLine($"10. 球队状态修正（仅当第 9 项为 0 时计入；当前内部状态参数 {s.RollM3Raw} → 修正值）：{s.RollM3Term} 分"));
+                        else
+                            list.Add(new ReportLine($"10. 球队状态修正：因第 9 项队伍状态奖励已加 {s.RollM2Term} 分，本项不再参与，计 0 分"));
+                        int sum10 = s.RollBasePers + s.RollFacTerm + s.RollListedTerm + s.RollMoraleTerm + s.RollAtmTerm
+                                  + s.RollRelTerm + s.RollCapTerm + s.RollM2Term + s.RollM3Term;
+                        list.Add(new ReportLine($"合计抽签分 = {SumExpr(s.RollBasePers, s.RollFacTerm, s.RollListedTerm, s.RollMoraleTerm, s.RollAtmTerm, s.RollRelTerm, s.RollCapTerm, s.RollM2Term, s.RollM3Term)} = {sum10} → 夹在 1～20 得 {rs} 分（未含下方备注的一项内部回调浮动）。", "#A7F3D0"));
+                        string handNote = "注：还有一项需多层游戏内部回调才能算出的修正（普通球员为 0，占九成以上；部分球员为 −1，极少数为 −3）。如需自行精确核对，可在上方合计分 " + sum10 + " 的基础上分别加 0、−1、−3，再夹在 1～20 分之间，对照文末 1–20 分概率表。";
+                        if (s.RollLangFallback)
+                            handNote += "另：该球员的主要语言对象走了游戏内特殊回退路径，第 6–7 项语言/关系分可能与实际有少量偏差。";
+                        list.Add(ReportLine.Muted(handNote));
                     }
                     else
                     {
-                        list.Add(new ReportLine("他当前所属队伍走的是原生精简分支（非标准一线队分支）：抽签分只含性格基础项、被挂牌扣分与士气项，其余修正均不参与。"));
-                        list.Add(new ReportLine($"合计原生直读抽签分 = 性格 {s.RollBasePers} + 挂牌 {s.RollListedTerm} + 士气 {s.RollMoraleTerm} → 夹在 1～20 得 {rs} 分。", "#A7F3D0"));
+                        list.Add(new ReportLine("他当前所属队伍走的是精简分支（非标准一线队分支）：抽签分只含性格基础项、被挂牌扣分与士气项，其余修正均不参与。"));
+                        int sumS = s.RollBasePers + s.RollListedTerm + s.RollMoraleTerm;
+                        list.Add(new ReportLine($"合计抽签分 = {SumExpr(s.RollBasePers, s.RollListedTerm, s.RollMoraleTerm)} = {sumS} → 夹在 1～20 得 {rs} 分。", "#A7F3D0"));
                     }
                 }
                 else
@@ -225,14 +249,14 @@ namespace FM27GrowthOverlay
                 // 5. Monthly growth formula
                 list.Add(ReportLine.Section("五、成长速度"));
                 list.Add(new ReportLine("核心公式：每月基础增长 = 经验基准增长 × 年龄系数 × 剩余空间系数 × 职业素养系数 × 雄心系数 × 档位微调系数", "#93C5FD"));
-                string xpSrcShort = s.XpFromNative ? "游戏内存直读本赛季统计折算" : (s.XpFromSeason ? "按工作台缓存赛季统计折算" : "未读到赛季统计时按配置估算");
+                string xpSrcShort = s.XpFromNative ? "本赛季实时出场统计折算" : (s.XpFromSeason ? "本赛季出场统计折算" : "按设定值估算");
                 string xpLine = Math.Abs(g.EffXpNow - g.XpPoints) > 0.05
                     ? $"设定月经验 {W3(g.XpPoints)} 分（{xpSrcShort}），因触发年龄保底规则实际按 {W3(g.EffXpNow)} 分计算"
                     : $"当前月经验为 {W3(g.EffXpNow)} 分（{xpSrcShort}）";
                 string jumpNote = s.Age <= 18 ? "18 岁及以下曲线从 99 分到 100 分由 1.30 跳到 1.56" : "19 岁及以上曲线从 99 分到 100 分由 0.85 跳到 1.62";
                 list.Add(new ReportLine($"1. 比赛经验基准增长：{xpLine}，代入「经验增长曲线」得基准增长 = {F2(g.XpBaseNow)} CA/月。注：100 分是关键台阶（{jumpNote}）。"));
+                AddXpCalcLines(list, s, g);
                 list.Add(new ReportLine($"2. 年龄系数：{s.Age} 岁对应的速度系数 = {F2(g.AgeFactorNow)}（以 21 岁的 1.00 为基准，各年龄系数见文末附录）。"));
-                list.Add(ReportLine.Muted("为什么 19 岁（0.65）反而比 21 岁（1.00）低？这不是算错：年龄系数表来自 LightningFlik 的 FM24 测试台实测拟合，19 岁是这套测试在 18→21 岁过渡段拟合出的低谷值；而 18 岁及以下虽然系数高，走的是另一条青年经验曲线并受保底经验影响，两套曲线不能直接只拿年龄系数比快慢。模型按原表数值原样使用。"));
                 list.Add(new ReportLine("3. 剩余空间系数：越接近 PA 涨得越慢。公式 = 把「(PA − CA) ÷ 60」的 0.4 次方算出来，再夹在 0.12 到 1.00 之间。"));
                 list.Add(new ReportLine($"   代入：(({s.Pa} − {s.Ca}) ÷ 60)^0.4 = {Math.Pow(Math.Max(0, s.Pa - s.Ca) / 60.0, 0.4).ToString("0.000", IC)} → 实际采用系数 {F2(g.Headroom)}", "#D1D5DB"));
                 list.Add(new ReportLine($"4. 职业素养系数：职业素养 {s.Pro} → 系数 {F2(g.ProMultVal)}（职业素养 ≤ 5 为 0.70，到 11 升到 1.00，到 14 升到 1.15 后封顶）。"));
@@ -243,7 +267,8 @@ namespace FM27GrowthOverlay
                 string pro19Note = (s.Age >= 19 && s.Age < 21)
                     ? $"19–20 岁享受保底经验的混合比重 = 意志力 ÷ 20（他当前意志力 {s.Det} → 比重 {F2(g.Prob19to20)}）。"
                     : "";
-                list.Add(ReportLine.Muted("模型不预测随机掉 CA、受伤停赛或谈新合同重掷档位，所以实际结果会有浮动。" + pro19Note));
+                if (!string.IsNullOrEmpty(pro19Note))
+                    list.Add(new ReportLine(pro19Note, "#D1D5DB", 11));
 
                 // 6. Scenarios anchored to the player's current XP
                 list.Add(ReportLine.Section("六、比赛经验情景对比"));
@@ -273,11 +298,6 @@ namespace FM27GrowthOverlay
                     string mark = Math.Abs(r.XpPoints - cur) < 0.05 ? "  ←（当前采用这个情景）" : "";
                     list.Add(new ReportLine($"· {label}（每月 {F1(pts)} 分）：1 年后 CA {F1(r.Ca12)}（+{F1(r.D12)}），2 年后 CA {F1(r.Ca24)}（+{F1(r.D24)}），评级 {r.Grade}（{GradeName(r.Grade)}）{mark}", Logic.GradeColorHex(r.Grade), 12));
                 }
-                list.Add(ReportLine.Muted(s.XpFromNative
-                    ? $"当前月经验来源：直接从游戏内存读取本赛季个人汇总统计（首发 {s.NatSt} 次、替补 {s.NatSb} 次、出场 {s.NatMin} 分钟、全场最佳 {s.NatPm} 次、{(s.NatNc != 0 ? "属非正式比赛统计" : "正式比赛统计")}），按社区月经验公式乘以年龄系数后除以本赛季实际月数折算。其中联赛强度参数" + (s.CacheMatched ? "取自已加载的工作台最新缓存（赛季战绩加成已计入）" : "未连工作台时按通用联赛强度估算（本队缓存存在时自动用缓存强度参数），胜负场修正未计入") + "。该数值是模型估算的经验分，不是游戏官方直接显示的经验值。"
-                    : s.XpFromSeason
-                        ? "当前月经验来源：已从工作台缓存按本赛季出场分钟、首发替补与球队赛果折算并除以赛季月数（估算值，非游戏官方数值）。"
-                        : "当前月经验来源：当前球员未读到本赛季出场记录，按配置文件 ScenarioPoints（默认 100 分）估算。18 岁以下有保底经验，低经验档位结果接近或相同属正常。"));
             }
 
             // 7. Attribute score (normalized to max 200)
@@ -336,6 +356,34 @@ namespace FM27GrowthOverlay
             }
             list.Add(ReportLine.Muted("逐月模拟补充规则：规则 1，未到有效上限时，本月涨幅 = 小者(本月理论增长, 有效上限 − 当前CA)；若当月正常涨幅达到理论值的 85% 以上、突破概率 > 0 且有效上限低于 PA，再额外加 小者(本月理论增长 × 月突破概率 × 0.82, (PA − 有效上限) × 0.5)。规则 2，已到有效上限时：符合顶级直通条件的每月按 小者(本月理论增长, PA − 当前CA) 继续涨；否则只有突破概率 > 0 时才按 小者(本月理论增长 × 月突破概率 × 0.82, PA − 当前CA) 涨，其余情况本月涨 0。规则 3，28 岁以上且月经验低于 60 分时，若本月涨幅不超过 0.05（或年龄 31 岁以上），本月改按衰退 −0.05（31 岁后 −0.12）计算。规则 4，模拟中 CA 任何时候都不会低于当前初始 CA。"));
             return list;
+        }
+
+        // Full numeric substitution of the monthly match-experience formula (uses the exact intermediate values
+        // computed alongside XpPoints in Memory.ComputeNativeMonthlyXp / BuildCacheXpDetail).
+        static void AddXpCalcLines(List<ReportLine> list, PlayerSnapshot s, GrowthResult g)
+        {
+            var x = s.XpCalc;
+            if (x == null || x.Mode == "estimate" || x.Apps <= 0)
+            {
+                list.Add(new ReportLine($"   比赛经验计算过程：当前未读到有效的本赛季出场统计，直接按设定月经验 {W3(s.XpPoints)} 分代入经验增长曲线。", "#D1D5DB", 11));
+                return;
+            }
+            list.Add(new ReportLine("   月比赛经验计算过程（代入当前实际数值；模型按未取整精确值连乘，下列小数四舍五入显示）：", "#93C5FD", 11));
+            list.Add(new ReportLine($"   ① 出场次数 = 首发 {x.St} + 替补 {x.Sb} = {x.Apps} 场；场均出场分钟 = {x.Min} ÷ {x.Apps} = {F1(x.AvgMin)} 分钟", "#D1D5DB", 11));
+            list.Add(new ReportLine($"   ② 基础步骤分 = 出场 {x.Apps} × max(1, 向下取整(场均分钟 {F1(x.AvgMin)} ÷ 5)) = {x.Apps} × {W(x.FloorMin5)} = {W(x.BaseSteps)}", "#D1D5DB", 11));
+            if (x.HasResultRate)
+                list.Add(new ReportLine($"   ③ 赛果修正率 = (胜 {W(x.XpW)} − 负 {W(x.XpL)}) ÷ 赛果场数 {W(x.XpN)} = {W3(x.ResultRate)}；总步骤分 = {W(x.BaseSteps)} + ({W3(x.ResultRate)} × {x.Apps}) + 全场最佳 {x.Pm} = {F2(x.Steps)}", "#D1D5DB", 11));
+            else
+                list.Add(new ReportLine($"   ③ 赛果修正率 = 0（未计入胜负场修正）；总步骤分 = {W(x.BaseSteps)} + 0 + 全场最佳 {x.Pm} = {F2(x.Steps)}", "#D1D5DB", 11));
+            string lvlText = x.Nc != 0 ? "1（非正式比赛固定取 1）" : W(x.Lvl);
+            string fTail = x.Nc != 0 ? $"（非正式比赛直接取 F = {W3(x.F)}）" : (x.F0 < 1.0 ? $"（不足 1 按 1 保底，取 F = {W3(x.F)}）" : $"（不低于 1，取 F = {W3(x.F)}）");
+            list.Add(new ReportLine($"   ④ 联赛强度系数 F = (向下取整(平均能力 {W(x.AvgCa)} ÷ 10) + 等级参数 {lvlText} + 向下取整(对手声望 {W(x.OppRep)} ÷ 500)) ÷ 40 + 0.5 = {W3(x.F0)} {fTail}", "#D1D5DB", 11));
+            list.Add(new ReportLine($"   ⑤ 年龄经验系数 r = {F2(x.R)}（{x.Age} 岁对应：≤18 岁 1.5、19–20 岁 1.35、21–22 岁 1.2、23 岁及以上 1.0）", "#D1D5DB", 11));
+            list.Add(new ReportLine($"   ⑥ 本赛季原始经验分 = max(0, 向下取整({W3(x.F)} × {F2(x.R)} × {F2(x.Steps)})) = {W(x.RawXp)} 分", "#D1D5DB", 11));
+            string mSrc = x.MonthsFromGameDate ? "（按当前游戏日期自上赛季 7 月 1 日起天数 ÷ 30.44 计算，最低 0.5 个月）" : "（按本赛季统计月数计）";
+            list.Add(new ReportLine($"   ⑦ 赛季折算月数 = {F2(x.Months)} 个月{mSrc}", "#D1D5DB", 11));
+            string tail = Math.Abs(g.EffXpNow - g.XpPoints) > 0.05 ? $"，再经年龄保底后按 {W3(g.EffXpNow)} 分计算" : "";
+            list.Add(new ReportLine($"   月均比赛经验 = {W(x.RawXp)} ÷ {F2(x.Months)} = {F1(x.Monthly)} 分（代入经验增长曲线后基准增长 = {F2(g.XpBaseNow)} CA/月{tail}）", "#A7F3D0", 12));
         }
 
         static string PlainReason(string r)
