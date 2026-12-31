@@ -475,18 +475,48 @@ namespace FM27GrowthOverlay
             s_byLabel[l.Pointer] = null; // placeholder so key exists; filled on attach in Apply
             l.RegisterCallback<MouseEnterEvent>(new Action<MouseEnterEvent>(evt =>
             {
-                if (!S.HoverTooltip.Value) return;
-                if (s_byLabel.TryGetValue(l.Pointer, out var t) && t != null && Memory.TryGetSnapshot(t.Person, out var s))
-                    DetailOverlay.ShowTooltip(s, l, t.Mode == Mode.Header ? "header" : (t.Kind == AbilityKind.Current ? "ca" : "pa"));
+                try
+                {
+                    if (!S.HoverTooltip.Value) return;
+                    if (s_byLabel.TryGetValue(l.Pointer, out var t) && t != null && Memory.TryGetSnapshot(t.Person, out var s))
+                    {
+                        EnrichSnapshot(s);
+                        DetailOverlay.OnLabelHover(s, l, t.Mode == Mode.Header ? "header" : (t.Kind == AbilityKind.Current ? "ca" : "pa"));
+                    }
+                }
+                catch (Exception e) { ReportError("label-hover", e); }
             }));
-            l.RegisterCallback<MouseLeaveEvent>(new Action<MouseLeaveEvent>(evt => DetailOverlay.HideTooltip()));
+            l.RegisterCallback<MouseLeaveEvent>(new Action<MouseLeaveEvent>(_ =>
+            {
+                try { DetailOverlay.OnLabelUnhover(); } catch (Exception e) { ReportError("label-leave", e); }
+            }));
+            // Handle left-click on PointerDown in capture phase: FM list rows rebuild on PointerDown and would
+            // otherwise destroy this label before ClickEvent ever fires (or navigate away).
+            l.RegisterCallback<PointerDownEvent>(new Action<PointerDownEvent>(evt =>
+            {
+                if (evt.button != 0) return;
+                try
+                {
+                    if (s_byLabel.TryGetValue(l.Pointer, out var t) && t != null && t.Person != 0)
+                    {
+                        evt.StopPropagation();
+                        evt.PreventDefault();
+                        DetailOverlay.OpenForPerson(t.Person);
+                    }
+                }
+                catch (Exception e) { ReportError("label-pdown", e); }
+            }), TrickleDown.TrickleDown);
             l.RegisterCallback<ClickEvent>(new Action<ClickEvent>(evt =>
             {
-                if (s_byLabel.TryGetValue(l.Pointer, out var t) && t != null && Memory.TryGetSnapshot(t.Person, out var s))
+                try
                 {
-                    DetailOverlay.OpenWindow(s, t.Person);
-                    evt.StopPropagation();
+                    if (s_byLabel.TryGetValue(l.Pointer, out var t) && t != null && t.Person != 0)
+                    {
+                        DetailOverlay.OpenForPerson(t.Person);
+                        evt.StopPropagation();
+                    }
                 }
+                catch (Exception e) { ReportError("label-click", e); }
             }));
             return l;
         }
@@ -647,6 +677,92 @@ namespace FM27GrowthOverlay
         static string SafePath(Bindings b, Bindings.Key key)
         {
             try { return b?.GetPathDebug(ref key); } catch { return "?"; }
+        }
+
+        // Cache of player names read directly from the game's own on-screen labels (localized, no app cache needed).
+        static readonly Dictionary<int, (string name, float at)> s_uiNames = new();
+
+        internal static void EnrichSnapshot(PlayerSnapshot s)
+        {
+            if (s == null || s.PersonId == 0) return;
+            try
+            {
+                if (s_uiNames.TryGetValue(s.PersonId, out var kv))
+                {
+                    if (Time.realtimeSinceStartup - kv.at < 120f && !string.IsNullOrEmpty(kv.name))
+                    {
+                        s.PlayerName = kv.name;
+                        return;
+                    }
+                    s_uiNames.Remove(s.PersonId);
+                }
+            }
+            catch { }
+
+            foreach (var t in s_trackers.Values)
+            {
+                if (t.Person != s.PersonId || t.Anchor == null || t.Anchor.WasCollected) continue;
+                if (TryFindUiPlayerName(t, out string name))
+                {
+                    s.PlayerName = name;
+                    if (s_uiNames.Count > 2000) s_uiNames.Clear();
+                    s_uiNames[s.PersonId] = (name, Time.realtimeSinceStartup);
+                }
+                break;
+            }
+        }
+
+        static bool TryFindUiPlayerName(Tracker t, out string best)
+        {
+            best = "";
+            float bestSize = 0f;
+            var anc = t.Anchor;
+            for (int up = 0; up < 5 && anc != null; up++, anc = anc.parent)
+            {
+                try { ScanNameLabels(anc, 0, ref best, ref bestSize); } catch { }
+                if (bestSize >= 18f) break; // found a prominent name title, good enough
+            }
+            return !string.IsNullOrEmpty(best);
+        }
+
+        static void ScanNameLabels(VisualElement el, int depth, ref string best, ref float bestSize)
+        {
+            if (el == null || depth > 6) return;
+            var lbl = el.TryCast<Label>();
+            if (lbl != null)
+            {
+                string nm = lbl.name ?? "";
+                if (!nm.StartsWith("fm27-", StringComparison.Ordinal))
+                {
+                    string txt = lbl.text;
+                    if (IsLikelyNameText(txt))
+                    {
+                        float fs = 0f;
+                        try { fs = lbl.resolvedStyle.fontSize; } catch { }
+                        if (fs > bestSize) { bestSize = fs; best = txt.Trim(); }
+                    }
+                }
+            }
+            int n = 0;
+            try { n = el.childCount; } catch { return; }
+            for (int i = 0; i < n && bestSize < 18f; i++) ScanNameLabels(el[i], depth + 1, ref best, ref bestSize);
+        }
+
+        static bool IsLikelyNameText(string t)
+        {
+            if (string.IsNullOrWhiteSpace(t)) return false;
+            t = t.Trim();
+            if (t.Length < 2 || t.Length > 32) return false;
+            if (t.Contains("ID") || t.Contains("档") || t.Contains("顶") || t.Contains("CA") || t.Contains("PA")) return false;
+            if (t.Contains("€") || t.Contains("£") || t.Contains("%") || t.Contains("周") || t.Contains("年")) return false;
+            bool hasAlphaOrCjk = false;
+            foreach (char c in t)
+            {
+                if (char.IsLetter(c)) { hasAlphaOrCjk = true; continue; }
+                if (char.IsDigit(c) || char.IsWhiteSpace(c) || c == '·' || c == '-' || c == '\'' || c == '.') continue;
+                return false; // contains symbols/punctuation typical of stat badges
+            }
+            return hasAlphaOrCjk;
         }
     }
 }

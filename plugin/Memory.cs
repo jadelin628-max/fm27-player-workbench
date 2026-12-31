@@ -26,12 +26,13 @@ namespace FM27GrowthOverlay
 {
     public sealed class PlayerSnapshot
     {
+        public int PersonId;
         public int Ca, Pa, Tier, Morale, Pro, Amb, Pressure, Det, Ldr;
         public bool IsGk;
         public int[] Pos, Sa;
         public int Age, Facilities;
         public double XpPoints;
-        public bool AgeFromCache, XpFromSeason, FacilitiesFromCache, CacheMatched, XpNonComp;
+        public bool AgeFromCache, AgeFromGame, XpFromSeason, FacilitiesFromCache, FacilitiesFromGame, CacheMatched, XpNonComp, NameFromGame;
         public string PlayerName = "", ClubName = "", XpNote = "";
         public GrowthInput GrowthInput; // exact input used for Estimate (for multi-scenario comparison)
         public double Score = -1;
@@ -185,6 +186,7 @@ namespace FM27GrowthOverlay
 
             var s = new PlayerSnapshot
             {
+                PersonId = id,
                 Ca = ca, Pa = pa,
                 Tier = b[0x272],
                 Morale = b[0x26C],
@@ -207,21 +209,35 @@ namespace FM27GrowthOverlay
             s.Det = s.Sa[18]; // determination: verified 100% identical to displayed determination
             s.Ldr = Math.Max(1, Math.Min(20, Disp(b[0x187])));
 
-            // Defaults before cache lookup
+            // Defaults before native & cache lookup
             var cfg = Plugin.S;
             s.Age = cfg.FallbackAge.Value;
             s.Facilities = cfg.Facilities.Value;
             s.XpPoints = cfg.ScenarioPoints.Value;
 
+            // Native standalone enrichment (works with or without the desktop workbench cache):
+            // age from birth date + current game date, club name & training facilities from the club pointer,
+            // player name from FM's own UTF-8 string fields.
+            try
+            {
+                if (TryReadNativeAge(b, out int natAge)) { s.Age = natAge; s.AgeFromGame = true; }
+                if (TryReadNativeName(b, out string natName)) { s.PlayerName = natName; s.NameFromGame = true; }
+                TryReadClubExtras(id, b, s);
+            }
+            catch (Exception e) { LastMissReason = "native extras note: " + e.Message; }
+
             var cache = s_cache;
             if (cache != null && cache.TryMatchPlayer(ca, pa, s.Pro, s.Amb, s.Tier, s.Sa, s.Pos, out var cp))
             {
                 s.CacheMatched = true;
-                s.PlayerName = cp.Name ?? "";
-                s.ClubName = cp.ClubName ?? "";
-                if (cp.Age > 0) { s.Age = cp.Age; s.AgeFromCache = true; }
-                s.Facilities = cache.FacilitiesFor(cp.Cu, s.Facilities);
-                s.FacilitiesFromCache = true;
+                if (string.IsNullOrEmpty(s.PlayerName)) s.PlayerName = cp.Name ?? "";
+                if (string.IsNullOrEmpty(s.ClubName)) s.ClubName = cp.ClubName ?? "";
+                if (cp.Age > 0 && !s.AgeFromGame) { s.Age = cp.Age; s.AgeFromCache = true; }
+                if (!s.FacilitiesFromGame)
+                {
+                    s.Facilities = cache.FacilitiesFor(cp.Cu, s.Facilities);
+                    s.FacilitiesFromCache = true;
+                }
                 if (cp.HasSs && cp.Nc != 0) s.XpNonComp = true;
                 if (cfg.UseSeasonXpForOwnPlayers.Value)
                 {
@@ -230,10 +246,8 @@ namespace FM27GrowthOverlay
                 }
             }
             s.XpNote = s.XpFromSeason
-                ? "本队本赛季月均比赛经验估算（赛季出场步数×赛事/赛果/对手系数×年龄系数÷赛季月数，来自工作台 latest.json）"
-                : (s.CacheMatched
-                    ? "未取到本队赛季出场经验，使用配置情景月经验分 ScenarioPoints（外队球员或赛季初出场少）"
-                    : "未匹配工作台 latest.json 缓存，使用配置默认年龄与情景月经验分（用工作台读取一次存档后可获得精确年龄）");
+                ? "按本赛季出场表现折算，平均每月比赛经验约 " + s.XpPoints.ToString("0.0") + " 分"
+                : "每月比赛经验按 " + s.XpPoints.ToString("0.0") + " 分估算（可在插件配置 ScenarioPoints 修改；下方附 4 种比赛强度对比）";
 
             s.Score = AttributeScore.ScoreOf(s.Sa, s.IsGk);
             s.GrowthInput = pa > 0 ? new GrowthInput
@@ -245,6 +259,136 @@ namespace FM27GrowthOverlay
             s.Growth = s.GrowthInput != null ? GrowthModel.Estimate(s.GrowthInput) : null;
             snap = s;
             return true;
+        }
+
+        // ---- Native standalone player extras (read-only) ----
+        // Layouts verified for FM27 build 27.2.1+2536568 (offsets/windows.json + 27.2.1-steam.json):
+        //   B + 0x310 : uint32 packed birth date (year = v >> 16, dayOfYear = v & 0x1FF)
+        //   B + 0x2C8 : full name string field pointer
+        //   club vtable (RTTI db::CLUB); club + 0xC0 name field, club + 0xC id (u32),
+        //   club + 0x100 -> club info struct; club info + 0x120 = training facilities byte (1..20).
+        //   Current game date global: module + 0x58CAB00 (pointer or embedded object with vtable + 0x4E5AAD8),
+        //   packed date uint32 at object + 0x7DC.
+        static long s_mod, s_clubVt;
+        static int s_gameYear, s_gameDoy;
+        static long s_nextGameDateMs;
+        static readonly Dictionary<int, long> s_clubPtrs = new();
+
+        static bool ReadI64(long addr, out long v)
+        {
+            v = 0;
+            Span<byte> tmp = stackalloc byte[8];
+            if (!Read(addr, tmp)) return false;
+            v = BitConverter.ToInt64(tmp);
+            return true;
+        }
+
+        static bool TryReadGameDate(out int year, out int doy)
+        {
+            year = s_gameYear; doy = s_gameDoy;
+            if (s_mod != 0 && Environment.TickCount64 < s_nextGameDateMs && s_gameYear > 1990) return true;
+            s_nextGameDateMs = Environment.TickCount64 + 60_000;
+            if (s_mod == 0) return false;
+            long globalAddr = s_mod + 0x58CAB00;
+            long[] candidates = new long[2];
+            candidates[0] = globalAddr;
+            ReadI64(globalAddr, out candidates[1]);
+            Span<byte> tmp = stackalloc byte[4];
+            foreach (long obj in candidates)
+            {
+                if (obj < 0x10000 || obj > 0x7FFFFFFFFFFF) continue;
+                if (!ReadI64(obj, out long gvt) || gvt != s_mod + 0x4E5AAD8) continue;
+                if (!Read(obj + 0x7DC, tmp)) continue;
+                uint packed = BitConverter.ToUInt32(tmp);
+                int y = (int)(packed >> 16), d = (int)(packed & 0x1FF);
+                if (y >= 1990 && y < 2300 && d >= 1 && d <= 366)
+                {
+                    s_gameYear = y; s_gameDoy = d;
+                    year = y; doy = d;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool TryReadNativeAge(ReadOnlySpan<byte> b, out int age)
+        {
+            age = 0;
+            uint packed = BitConverter.ToUInt32(b.Slice(0x310));
+            int dobY = (int)(packed >> 16), dobD = (int)(packed & 0x1FF);
+            if (dobY < 1940 || dobY > 2035 || dobD < 1 || dobD > 366) return false;
+            if (!TryReadGameDate(out int cy, out int cd)) return false;
+            int a = cy - dobY - (dobD > cd ? 1 : 0);
+            if (a < 12 || a > 55) return false;
+            age = a;
+            return true;
+        }
+
+        static string ReadUtf8StringStruct(long addr)
+        {
+            if (addr < 0x10000 || addr > 0x7FFFFFFFFFFF) return "";
+            var buf = new byte[104];
+            if (!Read(addr, buf)) return "";
+            int len = BitConverter.ToInt32(buf, 0);
+            if (len < 2 || len > 96) return "";
+            string s;
+            try { s = System.Text.Encoding.UTF8.GetString(buf, 4, len); }
+            catch { return ""; }
+            foreach (char c in s)
+                if (char.IsControl(c)) return "";
+            return s.Trim();
+        }
+
+        static bool TryReadNativeName(ReadOnlySpan<byte> b, out string name)
+        {
+            name = "";
+            long p1 = BitConverter.ToInt64(b.Slice(0x2C8));
+            if (p1 < 0x10000 || p1 > 0x7FFFFFFFFFFF) return false;
+            string s = ReadUtf8StringStruct(p1);
+            if (string.IsNullOrEmpty(s) && ReadI64(p1, out long p2))
+                s = ReadUtf8StringStruct(p2);
+            if (string.IsNullOrEmpty(s)) return false;
+            name = s;
+            return true;
+        }
+
+        static void TryReadClubExtras(int personId, ReadOnlySpan<byte> b, PlayerSnapshot s)
+        {
+            if (s_clubVt == 0) return;
+            long cp = s_clubPtrs.TryGetValue(personId, out long cached) ? cached : 0;
+            if (cp != 0 && (!ReadI64(cp, out long vt) || vt != s_clubVt)) { cp = 0; s_clubPtrs.Remove(personId); }
+            if (cp == 0)
+            {
+                for (int off = 0x100; off <= 0x398; off += 8)
+                {
+                    long val = BitConverter.ToInt64(b.Slice(off));
+                    if (val < 0x10000 || val > 0x7FFFFFFFFFFF) continue;
+                    if (!ReadI64(val, out long vt2) || vt2 != s_clubVt) continue;
+                    cp = val;
+                    if (s_clubPtrs.Count < 20000) s_clubPtrs[personId] = cp;
+                    break;
+                }
+            }
+            if (cp == 0) return;
+
+            if (string.IsNullOrEmpty(s.ClubName))
+            {
+                long nf = 0;
+                if (ReadI64(cp + 0xC0, out long q1)) nf = q1;
+                string cn = ReadUtf8StringStruct(nf);
+                if (string.IsNullOrEmpty(cn) && nf != 0 && ReadI64(nf, out long q2)) cn = ReadUtf8StringStruct(q2);
+                if (!string.IsNullOrEmpty(cn)) s.ClubName = cn;
+            }
+
+            if (ReadI64(cp + 0x100, out long info) && info >= 0x10000 && info <= 0x7FFFFFFFFFFF)
+            {
+                var one = new byte[1];
+                if (Read(info + 0x120, one) && one[0] >= 1 && one[0] <= 20)
+                {
+                    s.Facilities = one[0];
+                    s.FacilitiesFromGame = true;
+                }
+            }
         }
 
         static bool IsPlayer(ReadOnlySpan<byte> b, int at, int kind, int id) =>
@@ -382,7 +526,9 @@ namespace FM27GrowthOverlay
             s_playerVt[0] = player;
             s_attrVt = attr;
             s_personVt[0] = person;
-            Plugin.L.LogInfo($"FM classes found: person 0x{person - mod:X} player 0x{player - mod:X} attr 0x{attr - mod:X}");
+            s_mod = mod;
+            try { s_clubVt = MemoryScan.FindVtable(secs, mod, "CLUB", 0); } catch { s_clubVt = 0; }
+            Plugin.L.LogInfo($"FM classes found: person 0x{person - mod:X} player 0x{player - mod:X} attr 0x{attr - mod:X} clubVt={(s_clubVt != 0 ? "0x" + (s_clubVt - mod).ToString("X") : "none")}");
             return true;
         }
 

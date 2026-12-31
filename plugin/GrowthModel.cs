@@ -23,6 +23,7 @@ namespace FM27GrowthOverlay
         public int? RollScore;
         public int[] RollOdds;          // non-null when tier==0 and roll score exists: 5 weights summing to 100
         public double Headroom, ProMultVal, AmbMultVal, Tm, BaseMonthlyNow, Prob19to20;
+        public double EffXpNow, XpBaseNow, AgeFactorNow; // exact monthly-formula intermediates for display
         public bool CharBrake;
     }
 
@@ -251,9 +252,9 @@ namespace FM27GrowthOverlay
                 double fb0 = FreeBandPts(18, pro);
                 effPts0 = xpPts * (1 - (det > 0 ? det / 20.0 : 0.5)) + Math.Max(xpPts, fb0) * (det > 0 ? det / 20.0 : 0.5);
             }
-            double raw0 = age0 <= 18
-                ? Lerp(effPts0, U18PtsCurve) * Lerp(age0, U18AgeFactor)
-                : Lerp(effPts0, Adult21PtsCurve) * Lerp(age0, AgeSpeedFactor);
+            double xpBase0 = age0 <= 18 ? Lerp(effPts0, U18PtsCurve) : Lerp(effPts0, Adult21PtsCurve);
+            double ageFac0 = age0 <= 18 ? Lerp(age0, U18AgeFactor) : Lerp(age0, AgeSpeedFactor);
+            double raw0 = xpBase0 * ageFac0;
             double pm0 = ProMult(pro), am0 = AmbMult(amb), tm0 = 0.94 + 0.012 * (tier >= 1 ? tier : 3);
 
             return new GrowthResult
@@ -263,6 +264,7 @@ namespace FM27GrowthOverlay
                 Ca12 = Math.Round(ca12, 1), D12 = d12, Ca24 = Math.Round(ca24, 1), D24 = d24, XpPoints = xpPts,
                 CapPct = Math.Round(capPct * 1000.0) / 10.0, RollScore = rollScore, RollOdds = rollOdds,
                 Headroom = headroom0, ProMultVal = pm0, AmbMultVal = am0, Tm = tm0,
+                EffXpNow = effPts0, XpBaseNow = xpBase0, AgeFactorNow = ageFac0,
                 BaseMonthlyNow = raw0 * headroom0 * pm0 * am0 * tm0,
                 Prob19to20 = (age0 >= 19 && age0 < 21) ? (det > 0 ? det / 20.0 : 0.5) : 0.0,
                 CharBrake = charBrake,
