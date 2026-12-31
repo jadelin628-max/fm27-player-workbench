@@ -2,6 +2,7 @@
 // and applies it inline to injected Labels. FM27's default TextElement font is not set for
 // runtime-created Labels unless unityFontDefinition / unityFont comes from USS or donor labels.
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
@@ -10,18 +11,24 @@ namespace FM27GrowthOverlay
 {
     internal static class UiFont
     {
-        static FontDefinition s_def;
         static Font s_font;
         static FontAsset s_asset;
-        static float s_letterSpacing;
-        static bool s_ready;
         static bool s_loggedOk;
         static bool s_loggedFallback;
         static string s_lastError;
 
         internal static bool IsReady
         {
-            get { try { return s_ready && (s_asset != null || s_def.font != null || s_font != null); } catch { s_ready = false; return false; } }
+            get
+            {
+                try
+                {
+                    if (s_asset != null && s_asset.Pointer != IntPtr.Zero) return true;
+                    if (s_font != null && s_font.Pointer != IntPtr.Zero) return true;
+                }
+                catch { }
+                return false;
+            }
         }
 
         internal static void Apply(Label l, float? fontSize = null)
@@ -30,7 +37,9 @@ namespace FM27GrowthOverlay
             try
             {
                 if (!IsReady) Resolve(l);
-                ApplyCore(l, fontSize);
+                if (IsReady) ApplyFont(l);
+                if (fontSize.HasValue && fontSize.Value > 0.5f)
+                    l.style.fontSize = new StyleLength(fontSize.Value);
             }
             catch (Exception e)
             {
@@ -40,32 +49,23 @@ namespace FM27GrowthOverlay
                     s_lastError = msg;
                     Plugin.L.LogWarning("[ui-font] apply failed: " + msg);
                 }
-                s_ready = false;
+                // Drop broken cached font so the next call re-resolves from a live donor instead of looping on it.
+                s_asset = null;
+                s_font = null;
             }
         }
 
-        static void ApplyCore(Label l, float? fontSize)
+        static void ApplyFont(Label l)
         {
-            if (IsReady)
+            if (s_asset != null)
             {
-                if (s_asset != null)
-                {
-                    l.style.unityFontDefinition = new StyleFontDefinition(s_asset);
-                    if (s_def.font != null) l.style.unityFont = new StyleFont(s_def.font);
-                }
-                else if (s_def.font != null)
-                {
-                    l.style.unityFontDefinition = new StyleFontDefinition(s_def);
-                    l.style.unityFont = new StyleFont(s_def.font);
-                }
-                else if (s_font != null)
-                {
-                    l.style.unityFont = new StyleFont(s_font);
-                }
-                if (s_letterSpacing != 0f) l.style.letterSpacing = new StyleLength(s_letterSpacing);
+                l.style.unityFontDefinition = new StyleFontDefinition(s_asset);
+                if (s_font != null) l.style.unityFont = new StyleFont(s_font);
             }
-            if (fontSize.HasValue && fontSize.Value > 0.5f)
-                l.style.fontSize = new StyleLength(fontSize.Value);
+            else if (s_font != null)
+            {
+                l.style.unityFont = new StyleFont(s_font);
+            }
         }
 
         // Re-apply cached font (keeping each label's own font size) to every text label inside root.
@@ -96,7 +96,6 @@ namespace FM27GrowthOverlay
 
         static void Resolve(Label hint)
         {
-            // 1. Prefer a donor Label from the same panel as the hint label.
             VisualElement root = null;
             try { if (hint != null && hint.panel != null) root = hint.panel.visualTree; } catch { }
             if (root == null) root = Labels.FindLiveRoot();
@@ -104,25 +103,39 @@ namespace FM27GrowthOverlay
             if (TryHarvestDonor(root)) return;
             if (TryHarvestDonor(Labels.FindLiveRoot())) return;
 
-            // 2. Fallback: any loaded FontAsset (TextCore SDF) or legacy Font in memory.
+            // Fallback: a named, working FontAsset already loaded in memory (skip unnamed/icon/emoji assets).
             try
             {
                 var assets = Resources.FindObjectsOfTypeAll<FontAsset>();
+                var candidates = new List<FontAsset>();
                 if (assets != null)
                 {
-                    for (int i = 0; i < assets.Length; i++)
+                    foreach (var a in assets)
                     {
-                        var a = assets[i];
-                        if (a == null) continue;
-                        string n = a.name ?? "";
-                        if (n.IndexOf("emoji", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            n.IndexOf("icon", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        try
+                        {
+                            if (a == null || a.Pointer == IntPtr.Zero) continue;
+                            string n = a.name ?? "";
+                            if (n.Length == 0) continue; // unnamed font assets threw NRE in StyleFontDefinition
+                            if (n.IndexOf("emoji", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                n.IndexOf("icon", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                            candidates.Add(a);
+                        }
+                        catch { }
+                    }
+                }
+                // Prefer SDF / regular UI fonts before specialized display variants.
+                candidates.Sort((x, y) => FontScore(y.name).CompareTo(FontScore(x.name)));
+                foreach (var a in candidates)
+                {
+                    if (ValidateAsset(a))
+                    {
                         s_asset = a;
-                        s_ready = true;
+                        s_font = null;
                         if (!s_loggedFallback)
                         {
                             s_loggedFallback = true;
-                            Plugin.L.LogInfo($"[ui-font] using loaded FontAsset fallback '{n}'");
+                            Plugin.L.LogInfo($"[ui-font] using validated FontAsset fallback '{a.name}'");
                         }
                         return;
                     }
@@ -138,18 +151,21 @@ namespace FM27GrowthOverlay
                 var fonts = Resources.FindObjectsOfTypeAll<Font>();
                 if (fonts != null)
                 {
-                    for (int i = 0; i < fonts.Length; i++)
+                    foreach (var f in fonts)
                     {
-                        var f = fonts[i];
-                        if (f == null) continue;
-                        s_font = f;
-                        s_ready = true;
-                        if (!s_loggedFallback)
+                        try
                         {
-                            s_loggedFallback = true;
-                            Plugin.L.LogInfo($"[ui-font] using loaded Font fallback '{f.name}'");
+                            if (f == null || f.Pointer == IntPtr.Zero || string.IsNullOrEmpty(f.name)) continue;
+                            s_font = f;
+                            s_asset = null;
+                                if (!s_loggedFallback)
+                            {
+                                s_loggedFallback = true;
+                                Plugin.L.LogInfo($"[ui-font] using Font fallback '{f.name}'");
+                            }
+                            return;
                         }
-                        return;
+                        catch { s_font = null; }
                     }
                 }
             }
@@ -159,47 +175,74 @@ namespace FM27GrowthOverlay
             }
         }
 
+        static int FontScore(string n)
+        {
+            if (string.IsNullOrEmpty(n)) return 0;
+            if (n.IndexOf("ABCSocial", StringComparison.OrdinalIgnoreCase) >= 0) return 100;
+            if (n.IndexOf("SDF", StringComparison.OrdinalIgnoreCase) >= 0) return 80;
+            if (n.IndexOf("Noto", StringComparison.OrdinalIgnoreCase) >= 0) return 60;
+            return 10;
+        }
+
+        static bool ValidateAsset(FontAsset a)
+        {
+            Label probe = null;
+            try
+            {
+                probe = new Label("Aa学院0");
+                probe.style.unityFontDefinition = new StyleFontDefinition(a);
+                probe.text = "Aa学院0";
+                return true;
+            }
+            catch { return false; }
+            finally
+            {
+                try { probe?.RemoveFromHierarchy(); } catch { }
+            }
+        }
+
         static bool TryHarvestDonor(VisualElement root)
         {
             if (root == null) return false;
             Label bestCjk = null, bestAny = null;
             FindDonor(root, 0, ref bestCjk, ref bestAny);
-            var donor = bestCjk ?? bestAny;
-            if (donor == null) return false;
-
-            try
+            foreach (var donor in new[] { bestCjk, bestAny })
             {
-                var rs = donor.resolvedStyle;
-                var fd = rs.unityFontDefinition;
-                var fa = fd.fontAsset;
-                var fnt = fd.font != null ? fd.font : rs.unityFont;
-                if (fa == null && fnt == null) return false;
-
-                s_def = fd;
-                s_font = fnt;
-                s_asset = fa;
-                float ls = rs.letterSpacing;
-                s_letterSpacing = (ls > -50f && ls < 100f) ? ls : 0f;
-                s_ready = true;
-
-                if (!s_loggedOk)
+                if (donor == null) continue;
+                try
                 {
-                    s_loggedOk = true;
-                    string snippet = donor.text ?? "";
-                    if (snippet.Length > 20) snippet = snippet.Substring(0, 20);
-                    Plugin.L.LogInfo($"[ui-font] font bound from donor text='{snippet}' fontAsset={(fa != null ? fa.name : "null")} font={(fnt != null ? fnt.name : "null")} size={rs.fontSize:0.0}");
+                    var rs = donor.resolvedStyle;
+                    var fd = rs.unityFontDefinition;
+                    var fa = fd.fontAsset;
+                    var fnt = fd.font != null ? fd.font : rs.unityFont;
+                    if (fa == null || fa.Pointer == IntPtr.Zero)
+                    {
+                        if (fnt == null || fnt.Pointer == IntPtr.Zero) continue;
+                        fa = null;
+                    }
+                    // Validate assignment on this label directly before caching.
+                    s_asset = fa;
+                    s_font = fnt;
+                    if (!s_loggedOk)
+                    {
+                        s_loggedOk = true;
+                        string snippet = donor.text ?? "";
+                        if (snippet.Length > 20) snippet = snippet.Substring(0, 20);
+                        Plugin.L.LogInfo($"[ui-font] font bound from donor text='{snippet}' fontAsset={(fa != null ? fa.name : "null")} font={(fnt != null ? fnt.name : "null")} size={rs.fontSize:0.0}");
+                    }
+                    return true;
                 }
-                return true;
-            }
-            catch (Exception e)
-            {
-                if (!s_loggedFallback)
+                catch (Exception e)
                 {
-                    s_loggedFallback = true;
-                    Plugin.L.LogWarning("[ui-font] donor read failed: " + e.Message);
+                    s_asset = null; s_font = null;
+                    if (!s_loggedFallback)
+                    {
+                        s_loggedFallback = true;
+                        Plugin.L.LogWarning("[ui-font] donor read failed: " + e.Message);
+                    }
                 }
-                return false;
             }
+            return false;
         }
 
         static void FindDonor(VisualElement el, int depth, ref Label bestCjk, ref Label bestAny)
@@ -211,22 +254,25 @@ namespace FM27GrowthOverlay
                 if (lbl != null)
                 {
                     string nm = lbl.name ?? "";
-                    if (!nm.StartsWith("fm27-growth", StringComparison.Ordinal))
+                    if (!nm.StartsWith("fm27-", StringComparison.Ordinal))
                     {
                         string txt = lbl.text;
-                        if (!string.IsNullOrWhiteSpace(txt))
+                        if (!string.IsNullOrWhiteSpace(txt) && txt.Length >= 2)
                         {
-                            bool hasCjk = false;
-                            for (int i = 0; i < txt.Length; i++)
+                            var rs = lbl.resolvedStyle;
+                            var fa = rs.unityFontDefinition.fontAsset;
+                            bool hasFont = (fa != null && fa.Pointer != IntPtr.Zero) ||
+                                           (rs.unityFont != null && rs.unityFont.Pointer != IntPtr.Zero);
+                            if (hasFont && rs.fontSize >= 8f)
                             {
-                                char c = txt[i];
-                                if (c >= '一' && c <= '鿿') { hasCjk = true; break; }
-                            }
-                            // Skip pure numeric/ability badges: prefer labels with real words.
-                            if (txt.Length >= 2 && lbl.resolvedStyle.fontSize >= 9f && lbl.resolvedStyle.display == DisplayStyle.Flex)
-                            {
+                                bool hasCjk = false;
+                                for (int i = 0; i < txt.Length; i++)
+                                {
+                                    char c = txt[i];
+                                    if (c >= '一' && c <= '鿿') { hasCjk = true; break; }
+                                }
                                 if (hasCjk && bestCjk == null) bestCjk = lbl;
-                                else if (bestAny == null) bestAny = lbl;
+                                else if (!hasCjk && bestAny == null) bestAny = lbl;
                             }
                         }
                     }

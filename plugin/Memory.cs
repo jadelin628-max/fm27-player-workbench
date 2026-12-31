@@ -142,17 +142,21 @@ namespace FM27GrowthOverlay
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "FM27 GrowthOverlay save cache" }.Start();
         }
 
+        internal static string LastMissReason = "not tried";
+
         internal static bool TryGetSnapshot(int id, out PlayerSnapshot snap)
         {
             snap = null;
             var index = s_index;
             if (index != null && index.TryGetValue(id, out var e))
             {
-                if (TryReadSnapshot(e.p, e.kind, id, out snap)) return true;
+                if (TryReadSnapshot(e.p, e.kind, id, out snap)) { LastMissReason = "ok"; return true; }
+                // e.p may be stale or failed validation; trigger a prompt background rebuild (throttled).
                 RequestBuild(stale: true);
                 return false;
             }
-            RequestBuild(stale: false);
+            LastMissReason = $"not-in-index (id={id}, indexed={index?.Count ?? 0}, status='{Status}')";
+            RequestBuild(stale: true);
             return false;
         }
 
@@ -164,11 +168,20 @@ namespace FM27GrowthOverlay
             // e.p stored in the index is B (start of db::ACTUAL_PLAYER). Read from p itself, not p - personAt!
             int len = BlockLength;
             var b = new Span<byte>(s_mem + ChunkSize + BlockLength, len); // main thread only
-            if (!Read(p, b) || !IsPlayer(b, 0, kind, id)) return false;
+            if (!Read(p, b)) { LastMissReason = $"ReadProcessMemory failed for B=0x{p:X}"; return false; }
+            if (BitConverter.ToInt64(b.Slice(0)) != s_playerVt[kind]) { LastMissReason = $"player vtable mismatch at B=0x{p:X}"; return false; }
+            if (BitConverter.ToInt64(b.Slice(AttrAt)) != s_attrVt) { LastMissReason = $"attr vtable mismatch at B=0x{p:X}"; return false; }
+            if (BitConverter.ToInt64(b.Slice(s_personAt[kind])) != s_personVt[kind]) { LastMissReason = $"person vtable mismatch (kind={kind})"; return false; }
+            int memId = BitConverter.ToInt32(b.Slice(s_personAt[kind] + IdAt)) & 0xFFFFFF;
+            if (memId != id) { LastMissReason = $"record id mismatch (mem={memId}, want={id})"; return false; }
 
             int ca = BitConverter.ToInt16(b.Slice(0x264));
             int pa = BitConverter.ToInt16(b.Slice(0x266));
-            if (!(ca is >= 1 and <= 200 && pa is >= -200 and <= 200 && pa != 0)) return false;
+            if (!(ca is >= 1 and <= 200 && pa is >= -200 and <= 200 && pa != 0))
+            {
+                LastMissReason = $"ca/pa out of range (id={id}, ca={ca}, pa={pa})";
+                return false;
+            }
 
             var s = new PlayerSnapshot
             {
@@ -254,15 +267,19 @@ namespace FM27GrowthOverlay
         }
 
         // Called from Driver's 1-second slow tick: keeps retrying until game_plugin.dll is loaded and players are indexed.
+        static int s_smallRetries;
+
         internal static void Maintain()
         {
             if (s_busy) return;
             long now = Environment.TickCount64;
-            if (Count == 0 && now >= s_nextEmptyRetry)
+            // Retry periodically until the index is built and looks like a full database (not a tiny partial pass).
+            // Capped so a genuinely small custom database does not rescan forever; on-screen misses still request builds.
+            if (Count < 50000 && s_smallRetries < 6 && now >= s_nextEmptyRetry)
             {
-                s_nextEmptyRetry = now + 10_000; // retry every 10 s until index is built
-                Interlocked.Exchange(ref s_lastBuild, 0); // bypass backoff
-                RequestBuild(false);
+                s_smallRetries++;
+                s_nextEmptyRetry = now + 20_000;
+                RequestBuild(true);
             }
         }
 
@@ -288,8 +305,11 @@ namespace FM27GrowthOverlay
                 var block = new Span<byte>(s_mem + ChunkSize + BlockLength, BlockLength);
                 var hits = new List<int>();
                 long scanned = 0;
+                int regionsCount = 0;
+                int k0 = 0, k1 = 0;
                 foreach (var (start, size) in Regions())
                 {
+                    regionsCount++;
                     if (start < MemEnd && start + size > MemStart) continue;
                     for (long off = 0; off < size; off += ChunkSize)
                     {
@@ -310,10 +330,18 @@ namespace FM27GrowthOverlay
                                 if (at >= 0 && h + 0x10 <= len)
                                 {
                                     if (IsPlayer(data, at, kind, -1))
-                                        index[BitConverter.ToInt32(data.Slice(h + IdAt)) & 0xFFFFFF] = (chunk + at, kind);
+                                    {
+                                        int key = BitConverter.ToInt32(data.Slice(h + IdAt)) & 0xFFFFFF;
+                                        if (!index.ContainsKey(key)) { if (kind == 0) k0++; else k1++; }
+                                        index[key] = (chunk + at, kind);
+                                    }
                                 }
                                 else if (at >= 0 && Read(chunk + at, block.Slice(0, personAt + 0x10)) && IsPlayer(block, 0, kind, -1))
-                                    index[BitConverter.ToInt32(block.Slice(personAt + IdAt)) & 0xFFFFFF] = (chunk + at, kind);
+                                {
+                                    int key = BitConverter.ToInt32(block.Slice(personAt + IdAt)) & 0xFFFFFF;
+                                    if (!index.ContainsKey(key)) { if (kind == 0) k0++; else k1++; }
+                                    index[key] = (chunk + at, kind);
+                                }
                             }
                         }
                     }
@@ -321,7 +349,7 @@ namespace FM27GrowthOverlay
                 s_previousIndexed = Count;
                 s_index = index;
                 Interlocked.Increment(ref s_ready);
-                SetStatus($"{index.Count} players indexed ({scanned >> 20} MB scanned in {(Environment.TickCount64 - started) / 1000.0:0.0} s)", true);
+                SetStatus($"{index.Count} players indexed (k0={k0}, k1={k1}, {regionsCount} regions, {scanned >> 20} MB scanned in {(Environment.TickCount64 - started) / 1000.0:0.0} s)", true);
             }
             catch (Exception e)
             {
@@ -381,6 +409,23 @@ namespace FM27GrowthOverlay
             return list;
         }
 
+        static bool IsReadableProtect(uint prot)
+        {
+            if ((prot & 0x100) != 0) return false; // PAGE_GUARD
+            switch (prot & 0xFF)
+            {
+                case 0x02: // PAGE_READONLY
+                case 0x04: // PAGE_READWRITE
+                case 0x08: // PAGE_WRITECOPY
+                case 0x20: // PAGE_EXECUTE_READ
+                case 0x40: // PAGE_EXECUTE_READWRITE
+                case 0x80: // PAGE_EXECUTE_WRITECOPY
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         static List<(long start, long size)> Regions()
         {
             var list = new List<(long, long)>();
@@ -389,8 +434,13 @@ namespace FM27GrowthOverlay
             {
                 long size = (long)m.RegionSize;
                 if (size <= 0) break;
-                if (m.State == 0x1000 && m.Type == 0x20000 && m.Protect == 0x04) list.Add(((long)m.BaseAddress, size));
-                addr = (long)m.BaseAddress + size;
+                // Include MEM_PRIVATE (0x20000) and MEM_MAPPED (0x40000) — FM's DB arena can live in mapped or copy-on-write heaps.
+                // Skip MEM_IMAGE (0x1000000) (DLL/EXE code) and non-readable pages.
+                if (m.State == 0x1000 && (m.Type == 0x20000 || m.Type == 0x40000) && IsReadableProtect(m.Protect))
+                    list.Add(((long)m.BaseAddress, size));
+                long next = (long)m.BaseAddress + size;
+                if (next <= addr) break;
+                addr = next;
             }
             return list;
         }

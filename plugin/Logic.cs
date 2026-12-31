@@ -98,7 +98,7 @@ namespace FM27GrowthOverlay
         }
 
         public static int RebuildDelayMs(bool stale, int indexed, int previousIndexed) =>
-            stale || indexed == 0 || indexed < previousIndexed / 2 ? 20_000 : 300_000;
+            stale || indexed == 0 || indexed < previousIndexed / 2 ? 10_000 : 120_000;
 
         public static string[] SplitClasses(string classes) =>
             (classes ?? "").Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries);

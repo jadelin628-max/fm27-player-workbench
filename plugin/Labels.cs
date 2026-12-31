@@ -79,6 +79,9 @@ namespace FM27GrowthOverlay
         static readonly Dictionary<IntPtr, Tracker> s_trackers = new();
         static readonly Dictionary<IntPtr, Tracker> s_byLabel = new();
         static readonly HashSet<string> s_unclassified = new();
+        static readonly HashSet<int> s_loggedMiss = new();
+        static int s_lastPerson;
+        static float s_nextDiag = 50f;
         static readonly Dictionary<ulong, IntPtr> s_scopeOwners = new();
         static readonly Dictionary<IntPtr, Pending> s_pending = new();
         static readonly Dictionary<IntPtr, VisualElement> s_pendingRows = new();
@@ -286,6 +289,7 @@ namespace FM27GrowthOverlay
             bool same = t.Kind == kind && t.Person == person && t.Text != null;
             t.Kind = kind;
             t.Person = person;
+            s_lastPerson = person;
             if (!same || reask)
             {
                 t.ColorHex = null;
@@ -305,8 +309,15 @@ namespace FM27GrowthOverlay
                         t.Text = Logic.FormatPaStar(snap.Growth, snap.Tier);
                         t.ColorHex = snap.Growth != null ? Logic.GradeColorHex(snap.Growth.Grade) : null;
                     }
+                    if (s_loggedMiss.Remove(person))
+                        Plugin.L.LogInfo($"[track-ok] recovered person={person} text='{t.Text}' ({Memory.Status})");
                 }
-                else t.Text = null;
+                else
+                {
+                    t.Text = null;
+                    if (s_loggedMiss.Count < 40 && s_loggedMiss.Add(person))
+                        Plugin.L.LogInfo($"[track-miss] person={person} mode={t.Mode} kind={kind} reason={Memory.LastMissReason}");
+                }
             }
             EnsureLabel(t);
             Apply(t);
@@ -558,7 +569,7 @@ namespace FM27GrowthOverlay
                 if (t.Mode == Mode.Header && t.Label?.panel != null && t.Person != 0) return t.Person;
             foreach (var t in s_trackers.Values)
                 if (t.Label?.panel != null && t.Person != 0) return t.Person;
-            return 0;
+            return s_lastPerson; // fallback: last player resolved from bindings even if label not yet attached
         }
 
         internal static void SlowTick(float now)
@@ -599,6 +610,22 @@ namespace FM27GrowthOverlay
                 s_nextReask = now + ReaskEvery;
                 foreach (var t in s_trackers.Values)
                     if (t.Label?.panel != null || t.Text == null) Requeue(t);
+            }
+            if (now >= s_nextDiag)
+            {
+                s_nextDiag = now + 45f;
+                if (!Disabled && s_trackers.Count > 0)
+                {
+                    int ca = 0, caOk = 0, pa = 0, paOk = 0, hd = 0, hdOk = 0;
+                    foreach (var t in s_trackers.Values)
+                    {
+                        bool ok = t.Text != null;
+                        if (t.Mode == Mode.Header) { hd++; if (ok) hdOk++; }
+                        else if (t.Kind == AbilityKind.Current) { ca++; if (ok) caOk++; }
+                        else if (t.Kind == AbilityKind.Potential) { pa++; if (ok) paOk++; }
+                    }
+                    Plugin.L.LogInfo($"[ui-diag] text-ready CA={caOk}/{ca} PA={paOk}/{pa} Header={hdOk}/{hd} | {Memory.Status}");
+                }
             }
             if (now >= s_nextPrune)
             {

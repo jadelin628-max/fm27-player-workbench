@@ -170,7 +170,7 @@ namespace FM27GrowthOverlay
                 if (person != 0 && Memory.TryGetSnapshot(person, out var s))
                     OpenWindow(s, person);
                 else
-                    Plugin.L.LogInfo("[detail] F10 pressed: no visible player label yet (open a player profile page first).");
+                    Plugin.L.LogInfo($"[detail] F10 pressed: person={person} snapshot unavailable ({Memory.LastMissReason}); open a player profile page and retry in a few seconds.");
             }
             catch (Exception e) { Labels.ReportError("detail-toggle", e); }
         }
